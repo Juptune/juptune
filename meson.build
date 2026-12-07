@@ -109,12 +109,17 @@ crypto_srcs = files(
     './src/juptune/crypto/rsa.d',
 
     './src/juptune/crypto2/openssl/binding/bn.d',
-    './src/juptune/crypto2/openssl/binding/custom_helpers.d',
     './src/juptune/crypto2/openssl/binding/err.d',
     './src/juptune/crypto2/openssl/binding/evp.d',
     './src/juptune/crypto2/openssl/binding/package.d',
     './src/juptune/crypto2/openssl/binding/params.d',
+    './src/juptune/crypto2/openssl/binding/rand.d',
+
+    './src/juptune/crypto2/openssl/wrapper/helpers.d',
+    './src/juptune/crypto2/openssl/wrapper/package.d',
+
     './src/juptune/crypto2/package.d',
+    './src/juptune/crypto2/rng.d',
 )
 
 data_srcs = files(

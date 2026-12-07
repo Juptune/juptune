@@ -8,8 +8,8 @@ module juptune.crypto2.openssl.binding;
 
 public import
     juptune.crypto2.openssl.binding.bn,
-    juptune.crypto2.openssl.binding.custom_helpers,
     juptune.crypto2.openssl.binding.err,
     juptune.crypto2.openssl.binding.evp,
-    juptune.crypto2.openssl.binding.params
+    juptune.crypto2.openssl.binding.params,
+    juptune.crypto2.openssl.binding.rand
 ;

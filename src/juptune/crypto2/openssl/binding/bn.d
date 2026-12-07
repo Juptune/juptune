@@ -26,4 +26,5 @@ void BN_free(BIGNUM* a);
 BIGNUM* BN_secure_new();
 void BN_clear_free(BIGNUM* a);
 
+BIGNUM* BN_bin2bn(const(ubyte)* s, int len, BIGNUM* ret);
 int BN_hex2bn(BIGNUM** a, const(char)* str);

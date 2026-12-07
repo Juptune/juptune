@@ -6,3 +6,6 @@
  */
 module juptune.crypto2;
 
+public import
+    juptune.crypto2.rng
+;
