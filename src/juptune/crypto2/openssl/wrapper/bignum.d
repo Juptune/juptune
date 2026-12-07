@@ -57,6 +57,7 @@ struct OpenSslBigNumBase(bool isSensitive)
         scope     const(ubyte)[] bigEndianBytes,
         scope out typeof(this)   result,
     ) @nogc nothrow
+    in(bigEndianBytes.length <= int.max)
     {
         static if(isSensitive)
             auto handle = BN_secure_new();
@@ -65,7 +66,7 @@ struct OpenSslBigNumBase(bool isSensitive)
 
         if(bigEndianBytes.length > 0)
         {
-            scope ptr = BN_bin2bn(bigEndianBytes.ptr, bigEndianBytes.length, handle);
+            scope ptr = BN_bin2bn(bigEndianBytes.ptr, cast(int)bigEndianBytes.length, handle);
             assert(ptr !is null, "bug: ptr is null?");
             assert(ptr is handle, "bug: ptr !is handle?");
         }
@@ -75,6 +76,7 @@ struct OpenSslBigNumBase(bool isSensitive)
     ///
     unittest
     {
+        typeof(this) bigNum;
         typeof(this).fromBigEndianBytes([0], bigNum);
         typeof(this).fromBigEndianBytes([0xDE, 0xAD, 0xBE, 0xEF], bigNum);
         typeof(this).fromBigEndianBytes([0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00], bigNum); // @suppress(dscanner.style.long_line)

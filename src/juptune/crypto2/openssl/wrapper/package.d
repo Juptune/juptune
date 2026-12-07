@@ -10,5 +10,6 @@ module juptune.crypto2.openssl.wrapper;
 
 public import
     juptune.crypto2.openssl.wrapper.bignum,
-    juptune.crypto2.openssl.wrapper.helpers
+    juptune.crypto2.openssl.wrapper.helpers,
+    juptune.crypto2.openssl.wrapper.parambuilder
 ;

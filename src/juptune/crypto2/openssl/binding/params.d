@@ -27,3 +27,6 @@ OSSL_PARAM* OSSL_PARAM_BLD_to_param(OSSL_PARAM_BLD* bld);
 int OSSL_PARAM_BLD_push_BN(OSSL_PARAM_BLD* bld, const(char)* key, const(BIGNUM)* bn);
 int OSSL_PARAM_BLD_push_utf8_string(OSSL_PARAM_BLD *bld, const char *key, const char *buf, size_t bsize);
 int OSSL_PARAM_BLD_push_octet_string(OSSL_PARAM_BLD *bld, const char *key, const void *buf, size_t bsize);
+
+void OSSL_PARAM_free(OSSL_PARAM* params);
+void OSSL_PARAM_clear_free(OSSL_PARAM* params);

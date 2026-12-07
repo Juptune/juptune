@@ -115,8 +115,10 @@ crypto_srcs = files(
     './src/juptune/crypto2/openssl/binding/params.d',
     './src/juptune/crypto2/openssl/binding/rand.d',
 
+    './src/juptune/crypto2/openssl/wrapper/bignum.d',
     './src/juptune/crypto2/openssl/wrapper/helpers.d',
     './src/juptune/crypto2/openssl/wrapper/package.d',
+    './src/juptune/crypto2/openssl/wrapper/parambuilder.d',
 
     './src/juptune/crypto2/package.d',
     './src/juptune/crypto2/rng.d',
