@@ -1,0 +1,66 @@
+/*
+ * Original Preserved license:
+ *  Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+ *  Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
+ *
+ *  Licensed under the Apache License 2.0 (the "License").  You may not use
+ *  this file except in compliance with the License.  You can obtain a copy
+ *  in the file LICENSE in the source distribution or at
+ *  https://www.openssl.org/source/license.html
+ *
+ * Significant Changes:
+ *  The contents of this file originated from "evp.h.in" from the original OpenSSH source code, however it's been hand-translated from C to D.
+ */
+
+module juptune.crypto2.openssl.evp;
+
+import juptune.crypto2.openssl.binding.params : OSSL_PARAM;
+
+extern(C) @nogc nothrow:
+
+struct EVP_PKEY_CTX {}
+struct EVP_PKEY {}
+struct EVP_MD {}
+
+enum EVP_PKEY_PUBLIC_KEY = 0x04 | 0x80 | 0x02;
+
+EVP_PKEY_CTX* EVP_PKEY_CTX_new(EVP_PKEY* pkey, void* e);
+EVP_PKEY_CTX* EVP_PKEY_CTX_new_from_name(void* libctx, const(char)* name, const(char)* propquery);
+EVP_PKEY* EVP_PKEY_new_raw_public_key_ex(void* libctx, const char* keytype, const char* propq, const(ubyte)* key, size_t keylen);
+EVP_PKEY* EVP_PKEY_new_raw_private_key_ex(void* libctx, const char* keytype, const char* propq, const(ubyte)* key, size_t keylen);
+void EVP_PKEY_CTX_free(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_fromdata_init(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_fromdata(EVP_PKEY_CTX* ctx, EVP_PKEY** ppkey, int selection, OSSL_PARAM* param);
+void EVP_PKEY_free(EVP_PKEY* pkey);
+int EVP_PKEY_get_bits(const(EVP_PKEY)* pkey);
+
+int EVP_PKEY_CTX_set_rsa_padding(EVP_PKEY_CTX* ctx, int pad_mode);
+int EVP_PKEY_CTX_set_signature_md(EVP_PKEY_CTX* ctx, const(EVP_MD)* md);
+const(EVP_MD)* EVP_sha1();
+const(EVP_MD)* EVP_sha224();
+const(EVP_MD)* EVP_sha256();
+const(EVP_MD)* EVP_sha384();
+const(EVP_MD)* EVP_sha512();
+
+int EVP_PKEY_encrypt_init(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_encrypt(EVP_PKEY_CTX* ctx, ubyte* out_, size_t* outlen, const(ubyte)* in_, size_t inlen);
+
+int EVP_PKEY_decrypt_init(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_decrypt(EVP_PKEY_CTX* ctx, ubyte* out_, size_t* outlen, const(ubyte)* in_, size_t inlen);
+
+int EVP_PKEY_verify_init(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_verify(EVP_PKEY_CTX* ctx, const(ubyte)* sig, size_t siglen, const(ubyte)* tbs, size_t tbslen);
+
+int EVP_PKEY_sign_init(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_sign(EVP_PKEY_CTX* ctx, ubyte* sig, size_t* siglen, const(ubyte)* tbs, size_t tbslen);
+
+int EVP_PKEY_keygen_init(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_keygen(EVP_PKEY_CTX* ctx, EVP_PKEY** ppkey);
+
+int EVP_PKEY_get_raw_public_key(const EVP_PKEY* pkey, ubyte* pub, size_t* len);
+
+int EVP_PKEY_derive_init(EVP_PKEY_CTX* ctx);
+int EVP_PKEY_derive_set_peer(EVP_PKEY_CTX* ctx, EVP_PKEY* peer);
+int EVP_PKEY_derive(EVP_PKEY_CTX* ctx, ubyte* key, size_t* keylen);
+
+EVP_PKEY* EVP_EC_gen(const(char)* curve);
