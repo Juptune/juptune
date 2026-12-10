@@ -27,6 +27,14 @@ openssl_dep = dependency('openssl', version: '>=3.5.0') # libsodium doesn't supp
 if openssl_dep.found() # Currently not optional, but just in case in the future.
     message('Found OpenSSL, enabling Juptune_OpenSSL.')
     juptune_d_versions += ['Juptune_OpenSSL']
+
+    if openssl_dep.version().startswith('3')
+        juptune_d_versions += ['Juptune_OpenSSL_3']
+    elif openssl_dep.version().startswith('4')
+        juptune_d_versions += ['Juptune_OpenSSL_4']
+    else
+        error('OpenSSL is too new (version 5 or higher)')
+    endif
 else
     error('No secondary cryptography library found.')
 endif

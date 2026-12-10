@@ -29,4 +29,12 @@ int OSSL_PARAM_BLD_push_utf8_string(OSSL_PARAM_BLD *bld, const char *key, const 
 int OSSL_PARAM_BLD_push_octet_string(OSSL_PARAM_BLD *bld, const char *key, const void *buf, size_t bsize);
 
 void OSSL_PARAM_free(OSSL_PARAM* params);
-void OSSL_PARAM_clear_free(OSSL_PARAM* params);
+
+version(Juptune_OpenSSL_3)
+{
+    alias OSSL_PARAM_clear_free = OSSL_PARAM_free; // (Less secure, but OSSL_PARAM_clear_free doesn't exist in OpenSSL 3)
+}
+else
+{
+    void OSSL_PARAM_clear_free(OSSL_PARAM* params);
+}

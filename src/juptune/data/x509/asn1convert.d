@@ -59,7 +59,12 @@ enum X509Error
 /// Namespace class used to store all supported signature algorithms.
 abstract class X509SignatureAlgorithm
 {
-    import std.sumtype : SumType;
+    import std.sumtype : SumType, match;
+
+    import juptune.crypto2.openssl.wrapper : OpenSslMessageDigest;
+
+    /// (UDA for generating code that automatically finds RSA-based signature algorithms)
+    static struct Rsa {}
 
     /// A SumType of all possible signature algorithms.
     alias SumT = SumType!(
@@ -85,11 +90,11 @@ abstract class X509SignatureAlgorithm
     static struct Unknown { AlgorithmIdentifier identifier; }
 
     /// RSA + MD2 (RFC 3279)
-    static struct Md2WithRsaEncryption {}
+    @Rsa static struct Md2WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.FAILSAFE; }
     /// RSA + MD5 (RFC 3279)
-    static struct Md5WithRsaEncryption {}
+    @Rsa static struct Md5WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.FAILSAFE; }
     /// RSA + SHA1 (RFC 3279)
-    static struct Sha1WithRsaEncryption {}
+    @Rsa static struct Sha1WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha1; }
 
     /// DSA + SHA1 (RFC 3279)
     static struct DsaWithSha1
@@ -111,13 +116,13 @@ abstract class X509SignatureAlgorithm
     static struct DsaWithSha256 {}
 
     /// RSA + SHA244 (RFC 5754)
-    static struct Sha244WithRsaEncryption {}
+    @Rsa static struct Sha244WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha224; }
     /// RSA + SHA256 (RFC 5754)
-    static struct Sha256WithRsaEncryption {}
+    @Rsa static struct Sha256WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha256; }
     /// RSA + SHA384 (RFC 5754)
-    static struct Sha384WithRsaEncryption {}
+    @Rsa static struct Sha384WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha384; }
     /// RSA + SHA512 (RFC 5754)
-    static struct Sha512WithRsaEncryption {}
+    @Rsa static struct Sha512WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha512; }
 
     /// ECDSA + SHA244 (RFC 5754)
     static struct EcdsaWith244 {}
@@ -127,6 +132,67 @@ abstract class X509SignatureAlgorithm
     static struct EcdsaWith384 {}
     /// ECDSA + SHA512 (RFC 5754)
     static struct EcdsaWith512 {}
+
+    /// Provides information about an RSA signature algorithm (if `usesRsa` is true at least).
+    static template RsaInfoOf(CaseT)
+    {
+        static foreach(uda; __traits(getAttributes, CaseT))
+        {
+            static if(is(uda == Rsa))
+                enum usesRsa = true;
+        }
+
+        static if(!__traits(compiles, usesRsa))
+        {
+            enum usesRsa = false;
+            enum digestAlgorithm = OpenSslMessageDigest.Algorithm.FAILSAFE;
+        }
+        else
+            enum digestAlgorithm = CaseT.digestAlgorithm;
+    }
+
+    /++
+     + Checks that the algorithm stored within `sum` uses RSA, and extracts the message digest algorithm it uses.
+     +
+     + Params:
+     +  sum     = The x.509 description of the signature algorithm.
+     +  digest  = The message digest implementation that needs to be used when generating/verifying signatures using the algorithm described by `sum`.
+     +
+     + Throws:
+     +  `X509ValidationError.unknownSignatureAlgorithm` if the signature algorithm is for RSA, but there's no corresponding `OpenSslMessageDigest` implementation.
+     +
+     +  `X509ValidationError.unknownSignatureAlgorithm` if the signature algorithm is not for RSA.
+     + ++/
+    static Result enforceRsaAlgorithm(
+        SumT                           sum, 
+        scope out OpenSslMessageDigest digest,
+    ) @safe @nogc nothrow => sum.match!(
+        (alg) @trusted {
+            import juptune.data.x509 : X509ValidationError;
+
+            alias RsaInfo = RsaInfoOf!(typeof(alg));
+            static if(RsaInfo.usesRsa)
+            {
+                if(RsaInfo.digestAlgorithm == OpenSslMessageDigest.Algorithm.FAILSAFE)
+                {
+                    return Result.make(
+                        X509ValidationError.unknownSignatureAlgorithm,
+                        "signature algorithm was recognised, however it has no implementation: "~typeof(alg).stringof, // @suppress(dscanner.style.long_line)
+                    );
+                }
+
+                digest = OpenSslMessageDigest.g_byAlgorithm[RsaInfo.digestAlgorithm];
+                return Result.noError;
+            }
+            else
+            {
+                return Result.make(
+                    X509ValidationError.keyAndSignatureAlgorithmMismatch,
+                    "signature algorithm does not use RSA: "~typeof(alg).stringof, // @suppress(dscanner.style.long_line)
+                );
+            }
+        }
+    );
 }
 
 /// Namespace class used to store all supported public key algorithms.

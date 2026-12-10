@@ -43,7 +43,7 @@ shared struct OpenSslMessageDigest
     // (These are set by the module ctor)
 
     /// A map of all available message digests algorithms, by their D enum.
-    __gshared const(OpenSslMessageDigest)[Algorithm] g_byAlgorithm;
+    __gshared OpenSslMessageDigest[Algorithm] g_byAlgorithm;
 
     private
     {
@@ -139,6 +139,16 @@ shared static this()
         auto md = cast(shared)EVP_MD_fetch(null, name.ptr, null);
         assert(md !is null, "Fetch failed for: "~name);
         byAlgorithm[alg] = OpenSslMessageDigest(md, alg);
+
+        debug
+        {
+            import juptune.core.util : resultAssert;
+            ubyte[OpenSslMessageDigest.MAX_HASH_SIZE] buffer;
+
+            const size = byAlgorithm[alg].hashSizeInBytes;
+            assert(size > 0);
+            byAlgorithm[alg].digest(cast(const(ubyte)[])"Hello, World!", buffer[0..size]).resultAssert;
+        }
     }
 
     with(OpenSslMessageDigest.Algorithm)
@@ -156,5 +166,5 @@ shared static this()
         load(sha3_512,      "SHA3-512");
     }
 
-    OpenSslMessageDigest.g_byAlgorithm = cast(const(OpenSslMessageDigest)[OpenSslMessageDigest.Algorithm])byAlgorithm;
+    OpenSslMessageDigest.g_byAlgorithm = byAlgorithm;
 }

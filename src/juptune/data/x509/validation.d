@@ -286,7 +286,6 @@ Result x509VerifySignature(
     import std.sumtype : match;
 
     import juptune.core.ds : String;
-    import juptune.crypto.rsa : RsaPublicKey, RsaPadding, RsaSignatureAlgorithm;
     import juptune.crypto.ecdsa : EcdsaPublicKey, EcdsaGroupName, EcdsaSignatureAlgorithm;
     import juptune.asn1.decode.bcd.encoding : asn1DecodeComponentHeader, Asn1ComponentHeader, Asn1Ruleset;
     import juptune.data.buffer : MemoryReader;
@@ -299,72 +298,31 @@ Result x509VerifySignature(
     
     Result handleRsa()
     {
+        import juptune.crypto2.openssl.wrapper : OpenSslRsaKey, OpenSslMessageDigest;
+
         // Decode the trust anchor's public key
-        RsaPublicKey publicKey;
-        auto result = RsaPublicKey.fromAsn1RsaPublicKeyBytes(trustAnchorKey.bytes, publicKey);
+        OpenSslRsaKey publicKey;
+        auto result = OpenSslRsaKey.fromAsn1RsaPublicKeyBytes(trustAnchorKey.bytes, publicKey);
         if(result.isError)
             return result.wrapError("when decoding RSA trust anchor public key:");
 
-        // Perform hash + set hash parameters
-        union Hash
-        {
-            ubyte[20] sha1;
-            ubyte[28] sha224;
-            ubyte[32] sha256;
-            ubyte[48] sha384;
-            ubyte[64] sha512;
-        }
-
-        Hash hashBuffer;
-        const(ubyte)[] subjectHash;
-        RsaSignatureAlgorithm sigAlgorithm;
+        // Get the correct Message Digest (we use metaprogramming to automatically support any supported RSA algorithm)
+        OpenSslMessageDigest sigAlgorithm;
         
-        result = subjectSignatureAlgorithm.match!(
-            (X509SignatureAlgorithm.Sha1WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha1;
-                hashBuffer.sha1 = sha1Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha1[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha244WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha224;
-                hashBuffer.sha224 = sha224Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha224[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha256WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha256;
-                hashBuffer.sha256 = sha256Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha256[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha384WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha384;
-                hashBuffer.sha384 = sha384Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha384[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha512WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha512;
-                hashBuffer.sha512 = sha512Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha512[];
-                return Result.noError;
-            },
-            (_) => Result.make(
-                X509ValidationError.keyAndSignatureAlgorithmMismatch,
-                "Trust anchor key is RSA while subject's signature algorithm does not use RSA",
-                String("subject signature algorithm was of type: ", typeof(_).stringof)
-            ),
-        );
+        result = X509SignatureAlgorithm.enforceRsaAlgorithm(sum: subjectSignatureAlgorithm, digest: sigAlgorithm);
         if(result.isError)
-            return result;
+            return result.wrapError("when using a trust anchor RSA key against a subject's signature:");
 
-        return publicKey.verifySignature(
-            subjectSignature.bytes, 
-            subjectHash, 
-            RsaPadding.pkcs1, 
-            sigAlgorithm, 
-            couldVerify
+        // Hash the raw DER bytes using the selected digest (done by verifyComputedHash), and check that it matches
+        // the signature via the public key (also done by verifyComputedHash)
+        return publicKey.withVerifySignatureContext(
+            digest: sigAlgorithm,
+            padMode: OpenSslRsaKey.Padding.pkcs1,
+            callback: (scope ref verifyContext) @safe @nogc nothrow => verifyContext.verifyComputedHash(
+                expectedSignature: subjectSignature.bytes,
+                gotDataToHash:     subjectTbsRawDer,
+                isAMatch:          couldVerify
+            )
         );
     }
 

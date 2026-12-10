@@ -273,7 +273,7 @@ struct OpenSslRsaKey
         if(result.isError)
             return result.wrapError("when verifying signature using RSA key:");
 
-        return Result.noError;
+        return callback(ctx);
     }
 }
 
