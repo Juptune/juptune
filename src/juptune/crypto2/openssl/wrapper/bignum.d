@@ -24,6 +24,11 @@ struct OpenSslBigNumBase(bool isSensitive)
 
     @disable this(this);
 
+    this(scope ref return inout typeof(this) other) @trusted inout
+    {
+        this._handle = other._handle;
+    }
+
     ~this() @nogc nothrow
     {
         if(!this._handle)
@@ -53,10 +58,7 @@ struct OpenSslBigNumBase(bool isSensitive)
      + Returns:
      +  The resulting, wrapped, BIGNUM.
      + ++/
-    static typeof(this) fromBigEndianBytes(
-        scope     const(ubyte)[] bigEndianBytes,
-        scope out typeof(this)   result,
-    ) @nogc nothrow
+    static typeof(this) fromBigEndianBytes(scope const(ubyte)[] bigEndianBytes) @nogc nothrow
     in(bigEndianBytes.length <= int.max)
     {
         static if(isSensitive)
@@ -76,10 +78,9 @@ struct OpenSslBigNumBase(bool isSensitive)
     ///
     unittest
     {
-        typeof(this) bigNum;
-        typeof(this).fromBigEndianBytes([0], bigNum);
-        typeof(this).fromBigEndianBytes([0xDE, 0xAD, 0xBE, 0xEF], bigNum);
-        typeof(this).fromBigEndianBytes([0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00], bigNum); // @suppress(dscanner.style.long_line)
+        typeof(this).fromBigEndianBytes([0]);
+        typeof(this).fromBigEndianBytes([0xDE, 0xAD, 0xBE, 0xEF]);
+        typeof(this).fromBigEndianBytes([0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00]); // @suppress(dscanner.style.long_line)
     }
 
     package(juptune.crypto2) BIGNUM* handle() => this._handle;

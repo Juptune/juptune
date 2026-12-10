@@ -23,6 +23,7 @@ struct EVP_PKEY {}
 struct EVP_MD {}
 
 enum EVP_PKEY_PUBLIC_KEY = 0x04 | 0x80 | 0x02;
+enum EVP_PKEY_KEYPAIR    = EVP_PKEY_PUBLIC_KEY | 0x01;
 
 EVP_PKEY_CTX* EVP_PKEY_CTX_new(EVP_PKEY* pkey, void* e);
 EVP_PKEY_CTX* EVP_PKEY_CTX_new_from_name(void* libctx, const(char)* name, const(char)* propquery);
@@ -36,11 +37,6 @@ int EVP_PKEY_get_bits(const(EVP_PKEY)* pkey);
 
 int EVP_PKEY_CTX_set_rsa_padding(EVP_PKEY_CTX* ctx, int pad_mode);
 int EVP_PKEY_CTX_set_signature_md(EVP_PKEY_CTX* ctx, const(EVP_MD)* md);
-const(EVP_MD)* EVP_sha1();
-const(EVP_MD)* EVP_sha224();
-const(EVP_MD)* EVP_sha256();
-const(EVP_MD)* EVP_sha384();
-const(EVP_MD)* EVP_sha512();
 
 int EVP_PKEY_encrypt_init(EVP_PKEY_CTX* ctx);
 int EVP_PKEY_encrypt(EVP_PKEY_CTX* ctx, ubyte* out_, size_t* outlen, const(ubyte)* in_, size_t inlen);
@@ -64,3 +60,7 @@ int EVP_PKEY_derive_set_peer(EVP_PKEY_CTX* ctx, EVP_PKEY* peer);
 int EVP_PKEY_derive(EVP_PKEY_CTX* ctx, ubyte* key, size_t* keylen);
 
 EVP_PKEY* EVP_EC_gen(const(char)* curve);
+
+EVP_MD* EVP_MD_fetch(void* ctx, const(char)* algorithm, const(char)* properties);
+int EVP_MD_get_size(const EVP_MD* md);
+int EVP_Digest(const(ubyte)* data, size_t count, ubyte* md, ubyte* size, const EVP_MD* type, void* impl);

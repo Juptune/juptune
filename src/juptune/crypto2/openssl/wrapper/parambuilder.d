@@ -58,11 +58,11 @@ alias OpenSslParametersSensitive = OpenSslParametersBase!true;
 /// Uses standard memory allocation & deallocation.
 alias OpenSslParameters = OpenSslParametersBase!false;
 
-Result opensslBuildParameters(OpenSslParametersT, ParameterInfoT)(
+Result opensslBuildParameters(ParameterInfoT, OpenSslParametersT)(
     scope ref ParameterInfoT info, 
     scope out OpenSslParametersT output
-) @nogc nothrow
-if(is(ParameterInfoT == struct) && is(OpenSslParametersT : OpenSslParametersBase!_, _))
+) @trusted @nogc nothrow
+if(is(ParameterInfoT == struct) && is(OpenSslParametersT : OpenSslParametersBase!_, bool _))
 {
     import std.typecons : Nullable;
 
@@ -73,7 +73,11 @@ if(is(ParameterInfoT == struct) && is(OpenSslParametersT : OpenSslParametersBase
         OSSL_PARAM_BLD_push_octet_string,
         OSSL_PARAM_BLD_push_utf8_string
     ;
-    import juptune.crypto2.openssl.wrapper : OpenSslBigNum, opensslErrorToResult;
+    import juptune.crypto2.openssl.wrapper : 
+        OpenSslBigNum,
+        OpenSslBigNumSensitive,
+        opensslErrorToResult
+    ;
 
     scope builder = OSSL_PARAM_BLD_new();
     if(builder is null)
@@ -116,7 +120,7 @@ if(is(ParameterInfoT == struct) && is(OpenSslParametersT : OpenSslParametersBase
             if(result != 1)
                 return opensslErrorToResult("failed to push string into parameter buffer for field "~FieldName);
         }
-        else static if(is(FieldT == OpenSslBigNum))
+        else static if(is(FieldT == OpenSslBigNum) || is(FieldT == OpenSslBigNumSensitive))
         {
             auto result = OSSL_PARAM_BLD_push_BN(
                 builder, 
