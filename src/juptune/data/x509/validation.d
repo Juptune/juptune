@@ -283,13 +283,12 @@ Result x509VerifySignature(
 ) @nogc nothrow
 {
     import std.digest.sha : sha1Of, sha224Of, sha256Of, sha384Of, sha512Of;
-    import std.sumtype : match;
+    import std.sumtype    : match;
 
-    import juptune.core.ds : String;
-    import juptune.crypto.ecdsa : EcdsaPublicKey, EcdsaGroupName, EcdsaSignatureAlgorithm;
+    import juptune.core.ds                  : String;
     import juptune.asn1.decode.bcd.encoding : asn1DecodeComponentHeader, Asn1ComponentHeader, Asn1Ruleset;
-    import juptune.data.buffer : MemoryReader;
-    import juptune.data.x509.asn1convert : X509SignatureAlgorithm, X509PublicKeyAlgorithm;
+    import juptune.data.buffer              : MemoryReader;
+    import juptune.data.x509.asn1convert    : X509SignatureAlgorithm, X509PublicKeyAlgorithm;
     
     import juptune.asn1.generated.raw.PKIX1Algorithms88_1_3_6_1_5_5_7_0_17
         :
