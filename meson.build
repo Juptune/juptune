@@ -115,6 +115,7 @@ crypto_srcs = files(
     './src/juptune/crypto2/openssl/binding/rsa.d',
 
     './src/juptune/crypto2/openssl/wrapper/bignum.d',
+    './src/juptune/crypto2/openssl/wrapper/cipher.d',
     './src/juptune/crypto2/openssl/wrapper/digest.d',
     './src/juptune/crypto2/openssl/wrapper/helpers.d',
     './src/juptune/crypto2/openssl/wrapper/package.d',
@@ -180,6 +181,7 @@ http_srcs = files(
     './src/juptune/http/tls/common.d',
     './src/juptune/http/tls/decode.d',
     './src/juptune/http/tls/encode.d',
+    './src/juptune/http/tls/encryption.d',
     './src/juptune/http/tls/models.d',
     './src/juptune/http/tls/package.d',
     './src/juptune/http/tls/server_messages.d',

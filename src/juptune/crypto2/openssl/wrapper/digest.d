@@ -97,8 +97,8 @@ shared struct OpenSslMessageDigest
     {
         import std.digest.sha : sha1Of, sha224Of, sha256Of, sha384Of, sha512_224Of, sha512_256Of, sha512Of;
 
-        import juptune.crypto2.openssl.binding : EVP_Digest;
-        import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+        import juptune.crypto2.openssl.binding         : EVP_Digest;
+        import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
 
         final switch(this._algorithm) with(Algorithm)
         {

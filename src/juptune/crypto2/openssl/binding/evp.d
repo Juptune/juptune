@@ -21,6 +21,8 @@ extern(C) @nogc nothrow:
 struct EVP_PKEY_CTX {}
 struct EVP_PKEY {}
 struct EVP_MD {}
+struct EVP_CIPHER {}
+struct EVP_CIPHER_CTX {}
 
 enum EVP_PKEY_PUBLIC_KEY = 0x04 | 0x80 | 0x02;
 enum EVP_PKEY_KEYPAIR    = EVP_PKEY_PUBLIC_KEY | 0x01;
@@ -64,3 +66,23 @@ EVP_PKEY* EVP_EC_gen(const(char)* curve);
 EVP_MD* EVP_MD_fetch(void* ctx, const(char)* algorithm, const(char)* properties);
 int EVP_MD_get_size(const EVP_MD* md);
 int EVP_Digest(const(ubyte)* data, size_t count, ubyte* md, ubyte* size, const EVP_MD* type, void* impl);
+
+EVP_CIPHER* EVP_CIPHER_fetch(void* ctx, const(char)* algorithm, const(char)* properties);
+EVP_CIPHER_CTX* EVP_CIPHER_CTX_new();
+void EVP_CIPHER_CTX_free(EVP_CIPHER_CTX* ctx);
+int EVP_CIPHER_CTX_reset(EVP_CIPHER_CTX* ctx);
+int EVP_EncryptInit_ex2(EVP_CIPHER_CTX* ctx, const(EVP_CIPHER)* type, const(ubyte)* key, const(ubyte)* iv, const(OSSL_PARAM)* params);
+int EVP_EncryptUpdate(EVP_CIPHER_CTX* ctx, ubyte* out_, int* outl, const(ubyte)* in_, int inl);
+int EVP_EncryptFinal_ex(EVP_CIPHER_CTX* ctx, ubyte* out_, int* outl);
+int EVP_DecryptInit_ex2(EVP_CIPHER_CTX* ctx, const(EVP_CIPHER)* type, const(ubyte)* key, const(ubyte)*iv, const(OSSL_PARAM)* params);
+int EVP_DecryptUpdate(EVP_CIPHER_CTX* ctx, ubyte* out_, int* outl, const(ubyte)* in_, int inl);
+int EVP_DecryptFinal_ex(EVP_CIPHER_CTX* ctx, ubyte* outm, int* outl);
+int EVP_CIPHER_get_block_size(const(EVP_CIPHER)* e);
+int EVP_CIPHER_get_key_length(const(EVP_CIPHER)* e);
+int EVP_CIPHER_get_iv_length(const(EVP_CIPHER)* e);
+int EVP_CIPHER_CTX_get_tag_length(const(EVP_CIPHER_CTX)* ctx);
+int EVP_CIPHER_CTX_set_padding(const(EVP_CIPHER_CTX)* ctx, int padding);
+int EVP_CIPHER_CTX_ctrl(EVP_CIPHER_CTX* ctx, int cmd, int p1, void* p2);
+
+enum EVP_CTRL_AEAD_GET_TAG = 0x10;
+enum EVP_CTRL_AEAD_SET_TAG = 0x11;
