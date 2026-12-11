@@ -10,8 +10,8 @@ import juptune.core.util : Result;
 
 struct OpenSslParametersBase(bool isSensitive)
 {
-    import juptune.crypto2.openssl.binding : OSSL_PARAM, OSSL_PARAM_BLD;
-    import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+    import juptune.crypto2.openssl.binding         : OSSL_PARAM, OSSL_PARAM_BLD;
+    import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
 
     private
     {
@@ -73,11 +73,11 @@ if(is(ParameterInfoT == struct) && is(OpenSslParametersT : OpenSslParametersBase
         OSSL_PARAM_BLD_push_octet_string,
         OSSL_PARAM_BLD_push_utf8_string
     ;
-    import juptune.crypto2.openssl.wrapper : 
+    import juptune.crypto2.openssl.wrapper.bignum : 
         OpenSslBigNum,
-        OpenSslBigNumSensitive,
-        opensslErrorToResult
+        OpenSslBigNumSensitive
     ;
+    import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
 
     scope builder = OSSL_PARAM_BLD_new();
     if(builder is null)

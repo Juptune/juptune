@@ -13,6 +13,7 @@ public import
     juptune.crypto2.openssl.wrapper.cipher,
     juptune.crypto2.openssl.wrapper.digest,
     juptune.crypto2.openssl.wrapper.helpers,
+    juptune.crypto2.openssl.wrapper.kdf,
     juptune.crypto2.openssl.wrapper.parambuilder,
     juptune.crypto2.openssl.wrapper.pkey
 ;

@@ -23,6 +23,8 @@ struct EVP_PKEY {}
 struct EVP_MD {}
 struct EVP_CIPHER {}
 struct EVP_CIPHER_CTX {}
+struct EVP_KDF {}
+struct EVP_KDF_CTX {}
 
 enum EVP_PKEY_PUBLIC_KEY = 0x04 | 0x80 | 0x02;
 enum EVP_PKEY_KEYPAIR    = EVP_PKEY_PUBLIC_KEY | 0x01;
@@ -86,3 +88,11 @@ int EVP_CIPHER_CTX_ctrl(EVP_CIPHER_CTX* ctx, int cmd, int p1, void* p2);
 
 enum EVP_CTRL_AEAD_GET_TAG = 0x10;
 enum EVP_CTRL_AEAD_SET_TAG = 0x11;
+
+EVP_KDF_CTX* EVP_KDF_CTX_new(EVP_KDF* kdf);
+void EVP_KDF_CTX_free(EVP_KDF_CTX *ctx);
+void EVP_KDF_CTX_reset(EVP_KDF_CTX *ctx);
+size_t EVP_KDF_CTX_get_kdf_size(EVP_KDF_CTX *ctx);
+int EVP_KDF_derive(EVP_KDF_CTX* ctx, ubyte* key, size_t keylen, const(OSSL_PARAM)* params);
+EVP_KDF* EVP_KDF_fetch(void* libctx, const(char)* algorithm, const(char)* properties);
+int EVP_KDF_CTX_set_params(EVP_KDF_CTX* ctx, const(OSSL_PARAM)* params);
