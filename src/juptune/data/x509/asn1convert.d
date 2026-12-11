@@ -32,6 +32,7 @@ import juptune.asn1.generated.raw.PKIX1Implicit88_1_3_6_1_5_5_7_0_19
         ;
 
 import juptune.crypto.ecdsa : EcdsaGroupName;
+import juptune.crypto2.openssl.wrapper : OpenSslEcKey;
 
 // A `Result` error enum.
 enum X509Error
@@ -65,6 +66,9 @@ abstract class X509SignatureAlgorithm
 
     /// (UDA for generating code that automatically finds RSA-based signature algorithms)
     static struct Rsa {}
+
+    /// (UDA for generating code that automatically finds ECDSA-based signature algorithms)
+    static struct Ecdsa {}
 
     /// A SumType of all possible signature algorithms.
     alias SumT = SumType!(
@@ -125,13 +129,13 @@ abstract class X509SignatureAlgorithm
     @Rsa static struct Sha512WithRsaEncryption { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha512; }
 
     /// ECDSA + SHA244 (RFC 5754)
-    static struct EcdsaWith244 {}
+    @Ecdsa static struct EcdsaWith244 { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha224; }
     /// ECDSA + SHA256 (RFC 5754)
-    static struct EcdsaWith256 {}
+    @Ecdsa static struct EcdsaWith256 { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha256; }
     /// ECDSA + SHA384 (RFC 5754)
-    static struct EcdsaWith384 {}
+    @Ecdsa static struct EcdsaWith384 { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha384; }
     /// ECDSA + SHA512 (RFC 5754)
-    static struct EcdsaWith512 {}
+    @Ecdsa static struct EcdsaWith512 { enum digestAlgorithm = OpenSslMessageDigest.Algorithm.sha512; }
 
     /// Provides information about an RSA signature algorithm (if `usesRsa` is true at least).
     static template RsaInfoOf(CaseT)
@@ -145,6 +149,24 @@ abstract class X509SignatureAlgorithm
         static if(!__traits(compiles, usesRsa))
         {
             enum usesRsa = false;
+            enum digestAlgorithm = OpenSslMessageDigest.Algorithm.FAILSAFE;
+        }
+        else
+            enum digestAlgorithm = CaseT.digestAlgorithm;
+    }
+
+    /// Provides information about an ECDSA signature algorithm (if `usesEcdsa` is true at least).
+    static template EcdsaInfoOf(CaseT)
+    {
+        static foreach(uda; __traits(getAttributes, CaseT))
+        {
+            static if(is(uda == Ecdsa))
+                enum usesEcdsa = true;
+        }
+
+        static if(!__traits(compiles, usesEcdsa))
+        {
+            enum usesEcdsa = false;
             enum digestAlgorithm = OpenSslMessageDigest.Algorithm.FAILSAFE;
         }
         else
@@ -189,6 +211,39 @@ abstract class X509SignatureAlgorithm
                 return Result.make(
                     X509ValidationError.keyAndSignatureAlgorithmMismatch,
                     "signature algorithm does not use RSA: "~typeof(alg).stringof, // @suppress(dscanner.style.long_line)
+                );
+            }
+        }
+    );
+
+    /++
+     + Checks that the algorithm stored within `sum` uses ECDSA, and extracts the message digest algorithm it uses.
+     +
+     + Params:
+     +  sum     = The x.509 description of the signature algorithm.
+     +  digest  = The message digest implementation that needs to be used when generating/verifying signatures using the algorithm described by `sum`.
+     +
+     + Throws:
+     +  `X509ValidationError.unknownSignatureAlgorithm` if the signature algorithm is not for ECDSA.
+     + ++/
+    static Result enforceEcdsaAlgorithm(
+        SumT                           sum, 
+        scope out OpenSslMessageDigest digest,
+    ) @safe @nogc nothrow => sum.match!(
+        (alg) @trusted {
+            import juptune.data.x509 : X509ValidationError;
+
+            alias EcdsaInfo = EcdsaInfoOf!(typeof(alg));
+            static if(EcdsaInfo.usesEcdsa)
+            {
+                digest = OpenSslMessageDigest.g_byAlgorithm[EcdsaInfo.digestAlgorithm];
+                return Result.noError;
+            }
+            else
+            {
+                return Result.make(
+                    X509ValidationError.keyAndSignatureAlgorithmMismatch,
+                    "signature algorithm does not use ECDSA: "~typeof(alg).stringof, // @suppress(dscanner.style.long_line)
                 );
             }
         }
@@ -1144,7 +1199,7 @@ Result x509HandleTime(Time asn1Time, out X509Certificate.Time time) @nogc nothro
 }
 
 /++
- + Converts the given ASN.1 object identifier into its corresponding `EcdsaGroupName`.
+ + Converts the given ASN.1 object identifier into its corresponding `OpenSslEcKey.NamedCurve`.
  +
  + Notes:
  +  The value of `name` is undefined if an error is returned.
@@ -1161,23 +1216,58 @@ Result x509HandleTime(Time asn1Time, out X509Certificate.Time time) @nogc nothro
  + Returnns:
  +  An errorful `Result` if something went wrong.
  + ++/
-Result x509HandleNamedCurveIdentifierRfc5480(Asn1ObjectIdentifier identifier, out EcdsaGroupName name) @nogc nothrow
+Result x509HandleNamedCurveIdentifierRfc5480(Asn1ObjectIdentifier identifier, out OpenSslEcKey.NamedCurve name) @nogc nothrow // @suppress(dscanner.style.long_line)
 {
     import juptune.asn1.generated.raw.PKIX1Algorithms2008_1_3_6_1_5_5_7_0_45
         :
+            secp192r1,
+            secp224r1,
             secp256r1,
-            secp384r1
+            secp384r1,
+            secp521r1,
+            sect163k1,
+            sect163r2,
+            sect233k1,
+            sect233r1,
+            sect283k1,
+            sect283r1,
+            sect409k1,
+            sect409r1,
+            sect571k1,
+            sect571r1
         ;
 
-    if(identifier == secp256r1())
+    static struct Pair
     {
-        name = EcdsaGroupName.secp256r1;
-        return Result.noError;
+        Asn1ObjectIdentifier id; // TODO: Would be nice to implement toHash in Asn1ObjectIdentifier, so I could setup a static hashmap instead.
+        OpenSslEcKey.NamedCurve curve;
     }
-    else if(identifier == secp384r1())
+
+    alias NC = OpenSslEcKey.NamedCurve;
+
+    static foreach(pair; [
+        Pair(secp192r1(), NC.secp192r1),
+        Pair(secp224r1(), NC.secp224r1),
+        Pair(secp256r1(), NC.secp256r1),
+        Pair(secp384r1(), NC.secp384r1),
+        Pair(secp521r1(), NC.secp521r1),
+        Pair(sect163k1(), NC.sect163k1),
+        Pair(sect163r2(), NC.sect163r2),
+        Pair(sect233k1(), NC.sect233k1),
+        Pair(sect233r1(), NC.sect233r1),
+        Pair(sect283k1(), NC.sect283k1),
+        Pair(sect283r1(), NC.sect283r1),
+        Pair(sect409k1(), NC.sect409k1),
+        Pair(sect409r1(), NC.sect409r1),
+        Pair(sect571k1(), NC.sect571k1),
+        Pair(sect571r1(), NC.sect571r1),
+    ])
     {
-        name = EcdsaGroupName.secp384r1;
-        return Result.noError;
+        if(identifier == pair.id)
+        {
+            name = pair.curve;
+            return Result.noError;
+        }
     }
 
     return Result.make(

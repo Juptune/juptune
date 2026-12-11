@@ -99,6 +99,8 @@ struct OpenSslRsaKey
      + Notes:
      +  If this function returns an error, `output` is guarenteed to be invalid for use.
      +
+     +  The data is effectively copied, so no need to keep `asn1PublicKeyBytes` alive.
+     +
      + Params:
      +  asn1PublicKeyBytes = The bytes making up the DER encoded RSAPublicKey.
      +  output             = The result to write into.
@@ -166,14 +168,14 @@ struct OpenSslRsaKey
      +
      +  It's recommended to zero out the memory of `privateKeyExponentOrNull` after calling this function.
      +
+     +  The data is effectively copied, so no need to keep any of the input parameters alive.
+     +
      + Params:
      +  modulus                  = The RSA modulus "n" value.
      +  exponent                 = The RSA public exponent "e" value.
      +  privateKeyExponentOrNull = The RSA private exponent "d" value. If null then only the public part of the RSA key is loaded.
      +
      + Throws:
-     +  Anything that `OpenSslBigNum.fromBigEndianBytes` can throw.
-     +
      +  `OpenSslError.error` if any OpenSSL API produces an error.
      + ++/
     static Result fromBigEndianBytes(
@@ -221,7 +223,7 @@ struct OpenSslRsaKey
 
     /++
      + Constructs an `OpenSslVerifySignatureContext` configured with this RSA key, using the given message
-     + digest and RSA-specific padding mode, an passes it to a scoped callback.
+     + digest and RSA-specific padding mode, and passes it to a scoped callback.
      +
      + You can then use the `OpenSslVerifySignatureContext` to perform signature verification.
      +
@@ -272,6 +274,228 @@ struct OpenSslRsaKey
         );
         if(result.isError)
             return result.wrapError("when verifying signature using RSA key:");
+
+        return callback(ctx);
+    }
+}
+
+
+
+/++
+ + A wrapper around an OpenSSL EVP_PKEY containing an EC key.
+ +
+ + Notes:
+ +  This is a RAII struct, the underlying key is freed once this struct has dtored.
+ + ++/
+struct OpenSslEcKey
+{
+    mixin Pkey;
+
+    import juptune.crypto2.openssl.wrapper : OpenSslMessageDigest;
+
+    enum NamedCurve : string
+    {
+        FAILSAFE = "____",
+
+        secp112r1 = "secp112r1",
+        secp112r2 = "secp112r2",
+        secp128r1 = "secp128r1",
+        secp128r2 = "secp128r2",
+        secp160k1 = "secp160k1",
+        secp160r1 = "secp160r1",
+        secp160r2 = "secp160r2",
+        secp192k1 = "secp192k1",
+        secp224k1 = "secp224k1",
+        secp224r1 = "secp224r1",
+        secp256k1 = "secp256k1",
+        secp384r1 = "secp384r1",
+        secp521r1 = "secp521r1",
+
+        secp192r1  = "prime192v1",
+        secp256r1  = "prime256v1",
+        prime192v2 = "prime192v2",
+        prime192v3 = "prime192v3",
+        prime239v1 = "prime239v1",
+        prime239v2 = "prime239v2",
+        prime239v3 = "prime239v3",
+        prime256v1 = "prime256v1",
+
+        sect113r1 = "sect113r1",
+        sect113r2 = "sect113r2",
+        sect131r1 = "sect131r1",
+        sect131r2 = "sect131r2",
+        sect163k1 = "sect163k1",
+        sect163r1 = "sect163r1",
+        sect163r2 = "sect163r2",
+        sect193r1 = "sect193r1",
+        sect193r2 = "sect193r2",
+        sect233k1 = "sect233k1",
+        sect233r1 = "sect233r1",
+        sect239k1 = "sect239k1",
+        sect283k1 = "sect283k1",
+        sect283r1 = "sect283r1",
+        sect409k1 = "sect409k1",
+        sect409r1 = "sect409r1",
+        sect571k1 = "sect571k1",
+        sect571r1 = "sect571r1",
+
+        c2pnb163v1 = "c2pnb163v1",
+        c2pnb163v2 = "c2pnb163v2",
+        c2pnb163v3 = "c2pnb163v3",
+        c2pnb176v1 = "c2pnb176v1",
+        c2tnb191v1 = "c2tnb191v1",
+        c2tnb191v2 = "c2tnb191v2",
+        c2tnb191v3 = "c2tnb191v3",
+        c2pnb208w1 = "c2pnb208w1",
+        c2tnb239v1 = "c2tnb239v1",
+        c2tnb239v2 = "c2tnb239v2",
+        c2tnb239v3 = "c2tnb239v3",
+        c2pnb272w1 = "c2pnb272w1",
+        c2pnb304w1 = "c2pnb304w1",
+        c2tnb359v1 = "c2tnb359v1",
+        c2pnb368w1 = "c2pnb368w1",
+        c2tnb431r1 = "c2tnb431r1",
+
+        wap_wsg_idm_ecid_wtls1  = "wap-wsg-idm-ecid-wtls1",
+        wap_wsg_idm_ecid_wtls3  = "wap-wsg-idm-ecid-wtls3",
+        wap_wsg_idm_ecid_wtls4  = "wap-wsg-idm-ecid-wtls4",
+        wap_wsg_idm_ecid_wtls5  = "wap-wsg-idm-ecid-wtls5",
+        wap_wsg_idm_ecid_wtls6  = "wap-wsg-idm-ecid-wtls6",
+        wap_wsg_idm_ecid_wtls7  = "wap-wsg-idm-ecid-wtls7",
+        wap_wsg_idm_ecid_wtls8  = "wap-wsg-idm-ecid-wtls8",
+        wap_wsg_idm_ecid_wtls9  = "wap-wsg-idm-ecid-wtls9",
+        wap_wsg_idm_ecid_wtls10 = "wap-wsg-idm-ecid-wtls10",
+        wap_wsg_idm_ecid_wtls11 = "wap-wsg-idm-ecid-wtls11",
+        wap_wsg_idm_ecid_wtls12 = "wap-wsg-idm-ecid-wtls12",
+
+        oakley_ec2n_3 = "Oakley-EC2N-3",
+        oakley_ec2n_4 = "Oakley-EC2N-4",
+
+        brainpoolP160r1 = "brainpoolP160r1",
+        brainpoolP160t1 = "brainpoolP160t1",
+        brainpoolP192r1 = "brainpoolP192r1",
+        brainpoolP192t1 = "brainpoolP192t1",
+        brainpoolP224r1 = "brainpoolP224r1",
+        brainpoolP224t1 = "brainpoolP224t1",
+        brainpoolP256r1 = "brainpoolP256r1",
+        brainpoolP256t1 = "brainpoolP256t1",
+        brainpoolP320r1 = "brainpoolP320r1",
+        brainpoolP320t1 = "brainpoolP320t1",
+        brainpoolP384r1 = "brainpoolP384r1",
+        brainpoolP384t1 = "brainpoolP384t1",
+        brainpoolP512r1 = "brainpoolP512r1",
+        brainpoolP512t1 = "brainpoolP512t1",
+        
+        sm2 = "SM2",
+    }
+
+    /++
+     + Loads an EC public key from its raw public key and a named curve, and optionally loads a private key.
+     +
+     + Notes:
+     +  `privateKeyOrNull` is to be treated as a Big Integer encoded in big endian format.
+     +
+     +  It's recommended to zero out the memory of `privateKeyOrNull` after calling this function.
+     +
+     +  The data is effectively copied, so no need to keep any of the input parameters alive.
+     +
+     + Params:
+     +  namedCurve       = The named curve to use for this key.
+     +  sec1PublicKey    = The EC point encoded in the format described in SECG SEC 1.
+     +  privateKeyOrNull = The private key, or null.
+     +
+     + Throws:
+     +  `OpenSslError.error` if any OpenSSL API produces an error.
+     + ++/
+    static Result fromBigEndianBytes(
+        NamedCurve              namedCurve,
+        scope const(ubyte)[]    sec1PublicKey,
+        scope const(ubyte)[]    privateKeyOrNull,
+        scope out OpenSslEcKey  output,
+    ) @trusted @nogc nothrow
+    in(namedCurve != NamedCurve.FAILSAFE, "bug: namedCurve is FAILSAFE")
+    in(sec1PublicKey.length > 0, "bug: sec1PublicKey is empty")
+    {
+        import std.typecons : Nullable;
+
+        import juptune.crypto2.openssl.binding : OSSL_PARAM;
+        import juptune.crypto2.openssl.wrapper : OpenSslBigNum, OpenSslBigNumSensitive;
+
+        static struct Params
+        {
+            string group;
+            const(ubyte)[] pub;
+            Nullable!OpenSslBigNumSensitive priv;
+        }
+
+        Params params;
+        params.pub = sec1PublicKey;
+        params.group = namedCurve;
+        if(privateKeyOrNull.length > 0)
+            params.priv = OpenSslBigNumSensitive.fromBigEndianBytes(privateKeyOrNull);
+
+        FromDataContext ctx;
+        auto result = FromDataContext.fromName("EC", ctx);
+        if(result.isError)
+            return result.wrapError("when creating EC key creation context:");
+
+        result = ctx.execute(
+            includePrivateKey: privateKeyOrNull.length > 0,
+            params: params,
+            output: output
+        );
+        if(result.isError)
+            return result;
+
+        return Result.noError;
+    }
+
+    /++
+     + Constructs an `OpenSslVerifySignatureContext` configured with this EC key, using the given message
+     + digest, and passes it to a scoped callback.
+     +
+     + You can then use the `OpenSslVerifySignatureContext` to perform signature verification.
+     +
+     + Notes:
+     +  It goes without saying but please don't try to escape `OpenSslVerifySignatureContext` - its lifetime is designed
+     +  to end the moment this function returns.
+     +
+     + Params:
+     +  digest      = The message digest algorithm to use when calculating the hash to verify.
+     +  callback    = The user-provided callback to call after constructing the `OpenSslVerifySignatureContext`.
+     +
+     + Throws:
+     +  Anything that `callback` can throw.
+     +
+     +  `OpenSslError.error` if any OpenSSL API produces an error.
+     + ++/
+    Result withVerifySignatureContext(
+        OpenSslMessageDigest digest,
+        scope Result delegate(scope ref OpenSslVerifySignatureContext ctx) @safe @nogc nothrow callback
+    ) @safe @nogc nothrow
+    {
+        import juptune.crypto2.openssl.binding : 
+            EVP_PKEY_CTX,
+            EVP_PKEY_CTX_set_signature_md
+        ;
+
+        import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+
+        OpenSslVerifySignatureContext ctx;
+        auto result = OpenSslVerifySignatureContext.make(
+            pkey: this._pkey,
+            digest: digest,
+            output: ctx,
+            configure: (scope ref EVP_PKEY_CTX* context) @nogc nothrow {
+                auto ret = EVP_PKEY_CTX_set_signature_md(context, digest.handle);
+                if(ret != 1)
+                    return opensslErrorToResult("when setting EC signature MD (EVP_PKEY_CTX_set_signature_md)");
+
+                return Result.noError;
+            }
+        );
+        if(result.isError)
+            return result.wrapError("when verifying signature using EC key:");
 
         return callback(ctx);
     }
