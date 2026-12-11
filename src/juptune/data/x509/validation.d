@@ -331,13 +331,13 @@ Result x509VerifySignature(
         import juptune.data.x509.asn1convert   : x509HandleNamedCurveIdentifierRfc5480;
 
         if(!params.isNamedCurve)
-            return Result.make(X509ValidationError.certificateIsInvalid, "for ECDSA trust anchor public key, EcpkParamaters may only be the namedCurve option - all other options are forbidden for PKIX purposes under RFC 5480"); // @suppress(dscanner.style.long_line)
+            return Result.make(X509ValidationError.certificateIsInvalid, "for EC trust anchor public key, EcpkParamaters may only be the namedCurve option - all other options are forbidden for PKIX purposes under RFC 5480"); // @suppress(dscanner.style.long_line)
 
         // Decode the trust anchor's public key
         OpenSslEcKey.NamedCurve namedCurve;
         auto result = x509HandleNamedCurveIdentifierRfc5480(params.getNamedCurve(), namedCurve);
         if(result.isError)
-            return result.wrapError("when handling ECDSA trust anchor public key:");
+            return result.wrapError("when handling EC trust anchor public key:");
 
         OpenSslEcKey publicKey;
         result = OpenSslEcKey.fromBigEndianBytes(
@@ -347,7 +347,7 @@ Result x509VerifySignature(
             publicKey
         );
         if(result.isError)
-            return result.wrapError("when decoding ECDSA trust anchor public key:");
+            return result.wrapError("when decoding EC trust anchor public key:");
 
         // Get the correct Message Digest (we use metaprogramming to automatically support any supported ECDSA algorithm)
         OpenSslMessageDigest sigAlgorithm;

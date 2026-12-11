@@ -561,9 +561,11 @@ Result handleServerHelloCertificateVerify(
 ) @nogc nothrow
 in(state.mustBeIn(State.readEncryptedServerHello))
 {
-    import std.digest.sha : sha256Of;
-    import juptune.crypto.ecdsa : EcdsaGroupName, EcdsaPublicKey, EcdsaSignatureAlgorithm;
-    import juptune.crypto.rsa : RsaPadding, RsaPublicKey, RsaSignatureAlgorithm;
+    import std.sumtype : match;
+
+    import juptune.core.ds                 : String;
+    import juptune.crypto2.openssl.wrapper : OpenSslRsaKey, OpenSslEcKey, OpenSslMessageDigest;
+    import juptune.data                    : MemoryWriter, X509PublicKeyAlgorithm;
 
     TlsHandshake.CertificateVerify verify;
     auto result = autoDecode!"TlsHandshake.CertificateVerify"(reader, verify);
@@ -576,42 +578,49 @@ in(state.mustBeIn(State.readEncryptedServerHello))
     static immutable CONTEXT_STRING = "TLS 1.3, server CertificateVerify";
     static immutable ubyte[1] SEPARATOR = 0;
 
-    Result handleEcdsa(EcdsaGroupName NamedCurve)()
+    ubyte[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length + OpenSslMessageDigest.MAX_HASH_SIZE] rawSignatureBuffer; // @suppress(dscanner.style.long_line)
+    auto rawSignatureWriter = MemoryWriter(rawSignatureBuffer);
+    const couldWriteSignature = rawSignatureWriter.tryBytes(SPACES[])
+                                && rawSignatureWriter.tryBytes(cast(ubyte[])CONTEXT_STRING)
+                                && rawSignatureWriter.tryBytes(SEPARATOR[])
+                                && rawSignatureWriter.tryBytes(transcriptHash);
+    assert(couldWriteSignature, "bug: failed to write raw signature when handling CertificateVerify");
+    const rawSignature = rawSignatureWriter.usedBuffer;
+
+    Result handleEcdsa(OpenSslEcKey.NamedCurve NamedCurve, OpenSslMessageDigest.Algorithm DigestAlg)()
     {
-        // TODO: verify subjectPublicKeyAlgorithm
+        // Ensure that the CertificateVerify algorithm is compatible with the peer cert's key
+        const certHasEcKey = peerCert.subjectPublicKeyAlgorithm.match!(
+            (X509PublicKeyAlgorithm.EcPublicKey _) => true,
+            (_) => false
+        );
+        if(!certHasEcKey)
+            return Result.make(TlsError.verificationFailed, "peer's CertificateVerify specifies an ECDSA algorithm, however the peer's cert does not contain an EC key."); // @suppress(dscanner.style.long_line)
 
-        EcdsaPublicKey pubKey;
-        auto result = EcdsaPublicKey.fromBytes(NamedCurve, peerCert.subjectPublicKey.bytes, pubKey);
-        if(result.isError)
-            return result.wrapError("when reading ECDSA public key:");
-
-        static if(NamedCurve == EcdsaGroupName.secp256r1)
-        {
-            enum HASH_LENGTH = 32;
-            enum ALGORITHM = EcdsaSignatureAlgorithm.sha256;
-            alias Hasher = sha256Of;
-        }
-        else static assert(false, "TODO: handle this particular curve");
-
-        assert(transcriptHash.length == HASH_LENGTH);
-
-        ubyte[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length + HASH_LENGTH] rawSignature;
-        rawSignature[0..SPACES.length] = 0x20;
-        rawSignature[SPACES.length..SPACES.length + CONTEXT_STRING.length] = cast(const(ubyte)[])CONTEXT_STRING[0..$];
-        rawSignature[SPACES.length + CONTEXT_STRING.length] = SEPARATOR[0];
-        rawSignature[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length..$] = transcriptHash[0..$];
-
-        const rawSignatureHash = Hasher(rawSignature);
-
-        bool success;
-        result = pubKey.verifySignature(
-            verify.signature,
-            rawSignatureHash,
-            ALGORITHM,
-            success
+        // Decode the key
+        OpenSslEcKey publicKey;
+        auto result = OpenSslEcKey.fromBigEndianBytes(
+            NamedCurve,
+            peerCert.subjectPublicKey.bytes,
+            privateKeyOrNull: null,
+            publicKey,
         );
         if(result.isError)
-            return result.wrapError("when verifying signature:");
+            return result.wrapError("when decoding peer's EC key:");
+
+        // Load the message digest
+        auto digest = OpenSslMessageDigest.g_byAlgorithm[DigestAlg];
+
+        // Perform verification
+        bool success;
+        result = publicKey.withVerifySignatureContext(
+            digest,
+            callback: (scope ref verifyContext) @safe @nogc nothrow => verifyContext.verifyComputedHash(
+                expectedSignature: verify.signature,
+                gotDataToHash:     rawSignature,
+                isAMatch:          success
+            )
+        );
 
         if(!success)
             return Result.make(TlsError.verificationFailed, "failed to verify ECDSA signature in CertificateVerify");
@@ -619,45 +628,40 @@ in(state.mustBeIn(State.readEncryptedServerHello))
         return Result.noError;
     }
 
-    Result handleRsa(RsaPadding Padding, RsaSignatureAlgorithm SigAlgorithm)()
+    Result handleRsa(OpenSslRsaKey.Padding Padding, OpenSslMessageDigest.Algorithm DigestAlg)()
     {
-        // TODO: verify subjectPublicKeyAlgorithm
-
-        RsaPublicKey pubKey;
-        auto result = RsaPublicKey.fromAsn1RsaPublicKeyBytes(peerCert.subjectPublicKey.bytes, pubKey);
-        if(result.isError)
-            return result.wrapError("when reading RSA public key:");
-
-        static if(SigAlgorithm == RsaSignatureAlgorithm.sha256)
-        {
-            enum HASH_LENGTH = 32;
-            alias Hasher = sha256Of;
-        }
-        else static assert(false, "TODO: handle this particular curve");
-
-        assert(transcriptHash.length == HASH_LENGTH);
-
-        ubyte[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length + HASH_LENGTH] rawSignature;
-        rawSignature[0..SPACES.length] = 0x20;
-        rawSignature[SPACES.length..SPACES.length + CONTEXT_STRING.length] = cast(const(ubyte)[])CONTEXT_STRING[0..$];
-        rawSignature[SPACES.length + CONTEXT_STRING.length] = SEPARATOR[0];
-        rawSignature[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length..$] = transcriptHash[0..$];
-
-        const rawSignatureHash = Hasher(rawSignature);
-
-        bool success;
-        result = pubKey.verifySignature(
-            verify.signature,
-            rawSignatureHash,
-            Padding,
-            SigAlgorithm,
-            success
+        // NOTE: `rsa_pss_pss_*` expects the key to be `X509PublicKeyAlgorithm.RsaSsaPss` - which would require a dedicated function to support it as it requires a different way of being loaded!
+        // NOTE: `rsa_pss_rsae_*` and `rsa_pkcs1_*` expects the key to be `X509PublicKeyAlgorithm.RsaEncryption` - so only those two groups can be used with this function.
+        const certHasRsaKey = peerCert.subjectPublicKeyAlgorithm.match!(
+            (X509PublicKeyAlgorithm.RsaEncryption _) => true,
+            (_) => false
         );
+        if(!certHasRsaKey)
+            return Result.make(TlsError.verificationFailed, "peer's CertificateVerify specifies an RSA algorithm, however the peer's cert does not contain an RSA key (encoded via rsaEncryption)."); // @suppress(dscanner.style.long_line)
+
+        // Decode the key
+        OpenSslRsaKey publicKey;
+        auto result = OpenSslRsaKey.fromAsn1RsaPublicKeyBytes(peerCert.subjectPublicKey.bytes, publicKey);
         if(result.isError)
-            return result.wrapError("when verifying signature:");
+            return result.wrapError("when decoding peer's RSA (rsaEncryption) key:");
+
+        // Load the message digest
+        auto digest = OpenSslMessageDigest.g_byAlgorithm[DigestAlg];
+
+        // Perform verification
+        bool success;
+        result = publicKey.withVerifySignatureContext(
+            digest,
+            Padding,
+            callback: (scope ref verifyContext) @safe @nogc nothrow => verifyContext.verifyComputedHash(
+                expectedSignature: verify.signature,
+                gotDataToHash:     rawSignature,
+                isAMatch:          success
+            )
+        );
 
         if(!success)
-            return Result.make(TlsError.verificationFailed, "failed to verify ECDSA signature in CertificateVerify");
+            return Result.make(TlsError.verificationFailed, "failed to verify RSA signature in CertificateVerify");
 
         return Result.noError;
     }
@@ -665,10 +669,25 @@ in(state.mustBeIn(State.readEncryptedServerHello))
     switch(verify.algorithm) with(TlsHandshake.SignatureScheme)
     {
         case ecdsa_secp256r1_sha256:
-            return handleEcdsa!(EcdsaGroupName.secp256r1).wrapError("for ecdsa_secp256r1_sha256:");
+            return handleEcdsa!(OpenSslEcKey.NamedCurve.secp256r1, OpenSslMessageDigest.Algorithm.sha256).wrapError("for ecdsa_secp256r1_sha256:"); // @suppress(dscanner.style.long_line)
+        case ecdsa_secp384r1_sha384:
+            return handleEcdsa!(OpenSslEcKey.NamedCurve.secp384r1, OpenSslMessageDigest.Algorithm.sha384).wrapError("for ecdsa_secp384r1_sha384:"); // @suppress(dscanner.style.long_line)
+        case ecdsa_secp521r1_sha512:
+            return handleEcdsa!(OpenSslEcKey.NamedCurve.secp521r1, OpenSslMessageDigest.Algorithm.sha512).wrapError("for ecdsa_secp521r1_sha512:"); // @suppress(dscanner.style.long_line)
+
+        case rsa_pkcs1_sha256:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1, OpenSslMessageDigest.Algorithm.sha256).wrapError("for rsa_pkcs1_sha256:"); // @suppress(dscanner.style.long_line)
+        case rsa_pkcs1_sha384:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1, OpenSslMessageDigest.Algorithm.sha384).wrapError("for rsa_pkcs1_sha384:"); // @suppress(dscanner.style.long_line)
+        case rsa_pkcs1_sha512:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1, OpenSslMessageDigest.Algorithm.sha512).wrapError("for rsa_pkcs1_sha512:"); // @suppress(dscanner.style.long_line)
 
         case rsa_pss_rsae_sha256:
-            return handleRsa!(RsaPadding.pkcs1Pss, RsaSignatureAlgorithm.sha256).wrapError("for rsa_pss_rsae_sha256");
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1Pss, OpenSslMessageDigest.Algorithm.sha256).wrapError("for rsa_pss_rsae_sha256:"); // @suppress(dscanner.style.long_line)
+        case rsa_pss_rsae_sha384:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1Pss, OpenSslMessageDigest.Algorithm.sha384).wrapError("for rsa_pss_rsae_sha384:"); // @suppress(dscanner.style.long_line)
+        case rsa_pss_rsae_sha512:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1Pss, OpenSslMessageDigest.Algorithm.sha512).wrapError("for rsa_pss_rsae_sha512:"); // @suppress(dscanner.style.long_line)
 
         default:
             return Result.make(TlsError.unsupportedAlgorithm, "server selected for an unsupported algorithm");
