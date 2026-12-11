@@ -37,13 +37,7 @@ static immutable ubyte[] TLS_CLIENTHELLO_INITIAL_EXTENSION_RAW = [
         0x00, 0x1D, // NamedGroup.x25519
 ];
 
-version(Juptune_LibSodium)
-{
-    static immutable ubyte[] TLS_SUPPORTED_CIPHER_SUITES_RAW = [
-        0x13, 0x03, // TLS_CHACHA20_POLY1305_SHA256
-    ];
-}
-else static assert(false, "No implementation");
+static immutable ubyte[] TLS_SUPPORTED_CIPHER_SUITES_RAW = TlsHandshake.CipherSuite.TLS_CHACHA20_POLY1305_SHA256.idup;
 
 Result putClientHello(
     scope ref MemoryWriter buffer,
@@ -230,7 +224,8 @@ Result readServerHello(
 ) @nogc nothrow
 in(state.mustBeIn(State.readServerHello))
 {
-    import juptune.crypto.keyexchange : X25519PublicKey;
+    import juptune.crypto.keyexchange  : X25519PublicKey;
+    import juptune.http.tls.encryption : EncryptionProvider_TLS_CHACHA20_POLY1305_SHA256;
 
     // NOTE: fetchPlaintextHandshakeRecordIntoStaging should have read the entire unencrypted ServerHello into memory,
     //       so if we run out of bytes then that's a peer issue, not a "we haven't read a fragmented record" issue.
@@ -296,6 +291,13 @@ in(state.mustBeIn(State.readServerHello))
 
     // Setup encryption context
     encryptContext.cipherSuite = hello.cipherSuite;
+    with(TlsHandshake.CipherSuite)
+    {
+        if(encryptContext.cipherSuite == TLS_CHACHA20_POLY1305_SHA256)
+            encryptContext.encryption = EncryptionProvider_TLS_CHACHA20_POLY1305_SHA256(_: true);
+        else        
+            return Result.make(TlsError.alertIllegalParameter, "ServerHello cipher suite is not compatible with our provided list of cipher suites"); // @suppress(dscanner.style.long_line)
+    }
 
     state.mustTransition!(State.readServerHello, State.readEncryptedServerHello);
     return Result.noError;
@@ -703,23 +705,18 @@ Result handleServerHelloFinished(
 ) @nogc nothrow
 in(state.mustBeIn(State.readEncryptedServerHello))
 {
-    import std.digest.hmac : HMAC;
-    import std.digest.sha : SHA256;
+    import std.sumtype : match;
 
-    auto transcriptCopy = encryption.transcript;
-    const transcriptHash = transcriptCopy.finish();
+    ubyte[64] hashBuffer;
+    ubyte[] gotHash;
 
-    const expectedHash = reader.buffer;
-
-    ubyte[32] finishedKey;
-    auto result = encryption.hkdfExpandLabel(finishedKey, "finished", null, encryption.serverTrafficSecret_sha256); // @suppress(dscanner.style.long_line)
+    auto result = encryption.encryption.match!(
+        (scope ref provider) => provider.createFinishedSignature(encryption.transcript, hashBuffer, gotHash, forClient: false) // @suppress(dscanner.style.long_line)
+    );
     if(result.isError)
         return result;
 
-    auto h = HMAC!SHA256(finishedKey);
-    h.put(transcriptHash);
-    const gotHash = h.finish();
-
+    const expectedHash = reader.buffer;
     if(expectedHash != gotHash)
         return Result.make(TlsError.alertDecryptError, "HMAC mismatch when processing ServerHello's Finished");
 
@@ -734,33 +731,30 @@ static immutable ubyte[] CHANGE_CIPHER_SPEC = [0x14, 0x03, 0x03, 0x00, 0x01, 0x0
 Result writeClientFinished(
     scope ref TlsStateMachine state,
     scope ref EncryptionContext encryption,
-    scope Result delegate(TlsPlaintext.ContentType type, scope const(ubyte)[] bytes) @nogc nothrow sendAsCiphertextRecords, // @suppress(dscanner.style.long_line)
+    scope Result delegate(TlsPlaintext.ContentType type, scope const(ubyte)[] bytes, bool isForHandshake) @nogc nothrow sendAsCiphertextRecords, // @suppress(dscanner.style.long_line)
 ) @nogc nothrow
 in(state.mustBeIn(State.writeClientChangeCipherSpec))
 {
-    import std.digest.hmac : HMAC;
-    import std.digest.sha : SHA256;
+    import std.sumtype : match;
 
-    auto transcriptCopy = encryption.transcript;
-    const transcriptHash = transcriptCopy.finish();
+    ubyte[64] hashBuffer;
+    ubyte[] gotHash;
 
-    ubyte[32] finishedKey;
-    auto result = encryption.hkdfExpandLabel(finishedKey, "finished", null, encryption.clientTrafficSecret_sha256); // @suppress(dscanner.style.long_line)
+    auto result = encryption.encryption.match!(
+        (scope ref provider) => provider.createFinishedSignature(encryption.transcript, hashBuffer, gotHash, forClient: true) // @suppress(dscanner.style.long_line)
+    );
     if(result.isError)
         return result;
 
-    auto h = HMAC!SHA256(finishedKey);
-    h.put(transcriptHash);
-    const gotHash = h.finish();
-
-    ubyte[TlsHandshake.HEADER_SIZE + typeof(gotHash).length] payload;
-    payload[$-gotHash.length..$] = gotHash;
+    ubyte[TlsHandshake.HEADER_SIZE + typeof(hashBuffer).length] payload;
     payload[0] = cast(ubyte)TlsHandshake.Type.finished;
+    foreach(i, b; gotHash) // (Running into what I think is a compiler codegen bug if I do it the slicey way)
+        payload[4 + i] = b;
     
     auto lengthWriter = MemoryWriter(payload[1..4]);
-    const success = lengthWriter.putU24BE(gotHash.length);
+    const success = lengthWriter.putU24BE(cast(uint)gotHash.length);
     assert(success);
 
     state.mustTransition!(State.writeClientChangeCipherSpec, State.applicationData);
-    return sendAsCiphertextRecords(TlsPlaintext.ContentType.handshake, payload);
+    return sendAsCiphertextRecords(TlsPlaintext.ContentType.handshake, payload[0..4 + gotHash.length], true);
 }

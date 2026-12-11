@@ -68,7 +68,7 @@ private mixin template Ctx()
     private
     {
         EVP_KDF_CTX* _handle;
-        invariant(this._handle !is null, "bug: tried to use a Ctx who's handle is null");
+        // invariant(this._handle !is null, "bug: tried to use a Ctx who's handle is null");
     }
 
     ~this() @trusted @nogc nothrow
@@ -126,7 +126,7 @@ struct OpenSslHkdf
         scope const(ubyte)[] keyingMaterial,
         scope const(ubyte)[] salt,
         scope ubyte[]        outNewKey,
-    )
+    ) @trusted @nogc nothrow
     {
         import juptune.crypto2.openssl.binding              : EVP_KDF_derive, EVP_KDF_CTX_reset;
         import juptune.crypto2.openssl.wrapper.parambuilder : OpenSslParameters, opensslBuildParameters;
@@ -161,7 +161,7 @@ struct OpenSslHkdf
         scope const(ubyte)[] keyingMaterial,
         scope const(ubyte)[] label,
         scope ubyte[]        outNewKey,
-    )
+    ) @trusted @nogc nothrow
     {
         import juptune.crypto2.openssl.binding              : EVP_KDF_derive, EVP_KDF_CTX_reset;
         import juptune.crypto2.openssl.wrapper.parambuilder : OpenSslParameters, opensslBuildParameters;

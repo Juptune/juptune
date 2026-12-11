@@ -99,7 +99,7 @@ struct OpenSslCipherInstance(string CipherType)
         EVP_CIPHER_CTX* _decryptCtx;
         OpenSslCipher   _cipher;
 
-        invariant(this._encryptCtx !is null && this._decryptCtx !is null, "bug: attempted to use an uninitialised cipher instance"); // @suppress(dscanner.style.long_line)
+        // invariant(this._encryptCtx !is null && this._decryptCtx !is null, "bug: attempted to use an uninitialised cipher instance"); // @suppress(dscanner.style.long_line)
     }
 
     @disable this(this);
@@ -169,6 +169,7 @@ struct OpenSslCipherInstance(string CipherType)
         Result encryptInPlace(
             scope const(ubyte)[] key,
             scope const(ubyte)[] iv,
+            scope const(ubyte)[] additionalData,
             scope ubyte[]        inoutToEncrypt,
             scope ubyte[]        outAeadTag,
         ) @trusted @nogc nothrow
@@ -196,26 +197,41 @@ struct OpenSslCipherInstance(string CipherType)
             if(ret != 1)
                 return opensslErrorToResult("when initialising cipher encryption context");
 
-            const tagLengthInBytes = EVP_CIPHER_CTX_get_tag_length(this._encryptCtx);
-            assert(outAeadTag.length == tagLengthInBytes, "bug: outAeadTag is not the EXACT right size for the underlying cipher"); // @suppress(dscanner.style.long_line)
-
             ret = EVP_CIPHER_CTX_set_padding(this._encryptCtx, 0); // Disable padding, since we expect inoutToEncrypt to be the correct size already
             if(ret != 1)
                 return opensslErrorToResult("when disabling padding for cipher encryption context");
 
+            int outl;
+
+            if(additionalData.length > 0)
+            {
+                ret = EVP_EncryptUpdate(
+                    this._encryptCtx,
+                    out_: null,
+                    outl: &outl,
+                    in_: additionalData.ptr,
+                    inl: cast(int)additionalData.length,
+                );
+                if(ret != 1)
+                    return opensslErrorToResult("when setting up aad using a cipher encryption context");
+                assert(outl == additionalData.length);
+            }
+
             ret = EVP_EncryptUpdate(
                 this._encryptCtx,
                 out_: inoutToEncrypt.ptr,
-                outl: null,
+                outl: &outl,
                 in_: inoutToEncrypt.ptr,
                 inl: cast(int)inoutToEncrypt.length,
             );
             if(ret != 1)
                 return opensslErrorToResult("when encrypting using a cipher encryption context");
+            assert(outl == inoutToEncrypt.length);
 
-            ret = EVP_EncryptFinal_ex(this._encryptCtx, null, null);
+            ret = EVP_EncryptFinal_ex(this._encryptCtx, inoutToEncrypt.ptr + outl, &outl);
             if(ret != 1)
                 return opensslErrorToResult("when finishing encryption for cipher encryption context");
+            assert(outl == 0);
 
             ret = EVP_CIPHER_CTX_ctrl(this._encryptCtx, EVP_CTRL_AEAD_GET_TAG, cast(int)outAeadTag.length, outAeadTag.ptr); // @suppress(dscanner.style.long_line)
             if(ret != 1)
@@ -247,6 +263,7 @@ struct OpenSslCipherInstance(string CipherType)
         Result decryptInPlace(
             scope const(ubyte)[] key,
             scope const(ubyte)[] iv,
+            scope const(ubyte)[] additionalData,
             scope ubyte[]        inoutToDecrypt,
             scope ubyte[]        inAeadTag,
         ) @trusted @nogc nothrow
@@ -274,9 +291,6 @@ struct OpenSslCipherInstance(string CipherType)
             if(ret != 1)
                 return opensslErrorToResult("when initialising cipher decryption context");
 
-            const tagLengthInBytes = EVP_CIPHER_CTX_get_tag_length(this._decryptCtx);
-            assert(inAeadTag.length == tagLengthInBytes, "bug: inAeadTag is not the EXACT right size for the underlying cipher"); // @suppress(dscanner.style.long_line)
-
             ret = EVP_CIPHER_CTX_ctrl(this._decryptCtx, EVP_CTRL_AEAD_SET_TAG, cast(int)inAeadTag.length, inAeadTag.ptr); // @suppress(dscanner.style.long_line)
             if(ret != 1)
                 return opensslErrorToResult("when setting AEAD tag for cipher decryption context");
@@ -285,19 +299,37 @@ struct OpenSslCipherInstance(string CipherType)
             if(ret != 1)
                 return opensslErrorToResult("when disabling padding for cipher decryption context");
 
+            int outl;
+
+            if(additionalData.length > 0)
+            {
+                ret = EVP_DecryptUpdate(
+                    this._decryptCtx,
+                    out_: null,
+                    outl: &outl,
+                    in_: additionalData.ptr,
+                    inl: cast(int)additionalData.length,
+                );
+                if(ret != 1)
+                    return opensslErrorToResult("when setting up aad using a cipher decryption context");
+                assert(outl == additionalData.length, "bug: outl != additionalData.length");
+            }
+
             ret = EVP_DecryptUpdate(
                 this._decryptCtx,
                 out_: inoutToDecrypt.ptr,
-                outl: null,
+                outl: &outl,
                 in_: inoutToDecrypt.ptr,
                 inl: cast(int)inoutToDecrypt.length,
             );
             if(ret != 1)
                 return opensslErrorToResult("when encrypting using a cipher decryption context");
+            assert(outl == inoutToDecrypt.length, "bug: outl != inoutToDecrypt.length");
 
-            ret = EVP_DecryptFinal_ex(this._decryptCtx, null, null);
+            ret = EVP_DecryptFinal_ex(this._decryptCtx, inoutToDecrypt.ptr + outl, &outl);
             if(ret != 1)
                 return opensslErrorToResult("when finishing decryption for cipher decryption context");
+            assert(outl == 0, "bug: outl should've been 0 - DecryptFinal has written extra data (and into a bad place)"); // @suppress(dscanner.style.long_line)
 
             return Result.noError;
         }

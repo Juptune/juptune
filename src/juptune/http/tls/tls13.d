@@ -74,6 +74,8 @@ struct TlsSocket(UnderlyingSocketT)
     ) @nogc nothrow
     in(stagingBuffer.length > 0, "stagingBuffer is empty")
     {
+        import std.sumtype : match;
+
         import juptune.http.tls.client_messages : 
             putClientHello, 
             putServerNameIndicatorExtension,
@@ -153,20 +155,16 @@ struct TlsSocket(UnderlyingSocketT)
         this._encryptContext.transcript.put(reconstructedHeader[]);
         this._encryptContext.transcript.put(serverHelloReader.buffer);
         
-        auto tempTranscript = this._encryptContext.transcript;
-        this._encryptContext.clientHello_serverHello_transcriptHash = tempTranscript.finish();
-
-        result = this._encryptContext.deriveSharedSecret();
+        ubyte[32] sharedSecret; // TODO: Replace with generic key exchange abstraction.
+        result = this._encryptContext.deriveSharedSecret(sharedSecret);
         if(result.isError)
             return result.wrapError("when deriving handshake secrets:");
 
-        result = this._encryptContext.deriveHandshakeSecrets();
+        result = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.deriveEarlySecrets(this._encryptContext.transcript, sharedSecret),
+        );
         if(result.isError)
-            return result.wrapError("when deriving handshake secrets:");
-
-        result = this._encryptContext.deriveTrafficKeys();
-        if(result.isError)
-            return result.wrapError("when deriving handshake secrets:");
+            return result;
 
         // Check for and ignore changeCipherSpec
 
@@ -249,11 +247,9 @@ struct TlsSocket(UnderlyingSocketT)
 
         // Finalise encryption state, then we're ready to write!
         
-        result = this._encryptContext.deriveApplicationSecrets();
-        if(result.isError)
-            return result;
-
-        result = this._encryptContext.deriveTrafficKeys();
+        result = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.deriveFinalSecrets(this._encryptContext.transcript),
+        );
         if(result.isError)
             return result;
 
@@ -494,15 +490,20 @@ struct TlsSocket(UnderlyingSocketT)
 
     private Result sendAsCiphertextRecords(bool asClient)(
         TlsPlaintext.ContentType type, 
-        scope const(ubyte)[] bytes
+        scope const(ubyte)[] bytes,
+        bool isForHandshake = false,
     ) @nogc nothrow
     {
         import std.algorithm : min;
-        import juptune.crypto.libsodium : crypto_aead_chacha20poly1305_ietf_abytes;
+        import std.sumtype   : match;
+
+        const aeadTagSize = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.TAG_SIZE
+        );
 
         // Check whether we have enough buffer space left.
         const startCursor = this._recordWriter.cursor;
-        const overhead = TlsCiphertext.HEADER_SIZE + crypto_aead_chacha20poly1305_ietf_abytes() + 1; // + 1 for the content type byte we have to append.
+        const overhead = TlsCiphertext.HEADER_SIZE + aeadTagSize + 1; // + 1 for the content type byte we have to append.
         const bytesPerRecord = this._recordWriter.bytesLeft - overhead;
 
         if(overhead >= this._recordWriter.bytesLeft)
@@ -523,12 +524,13 @@ struct TlsSocket(UnderlyingSocketT)
             auto inPlaceWriter = MemoryWriter(this._recordWriter.buffer[startCursor..$]);
 
             // Encrypted the inner plaintext payload
-            auto result = this._encryptContext.encryptRecord(
-                inPlaceWriter,
-                plaintext,
-                (asClient) ? this._encryptContext.clientIv_sha256 : this._encryptContext.serverIv_sha256,
-                (asClient) ? this._encryptContext.clientKey_sha256 : this._encryptContext.serverKey_sha256,
-                writerIsInPlace: true
+            auto result = this._encryptContext.encryption.match!(
+                (scope ref provider) => provider.encryptRecordInPlace(
+                    inPlaceWriter,
+                    cast(ubyte[])plaintext,
+                    asClient: true,
+                    isForHandshake,
+                )
             );
             if(result.isError)
                 return result.wrapError("when attempting to encrypt plaintext for transport:");
@@ -569,7 +571,8 @@ struct TlsSocket(UnderlyingSocketT)
         auto result = this.fetchAndDecryptSingleCiphertextRecordIntoReadBuffer(
             plain,
             plainReader,
-            allowCompaction
+            allowCompaction,
+            isForHandshake: true
         );
         if(result.isError)
             return result.wrapError("when fetching encrypted handshake messages from socket:");
@@ -714,10 +717,12 @@ struct TlsSocket(UnderlyingSocketT)
         scope out TlsCiphertext.InnerPlaintext record,
         scope out MemoryReader reader,
         bool allowCompaction = false,
+        bool isForHandshake = false,
     ) @nogc nothrow
     {
-        import std.traits : EnumMembers;
-        import juptune.core.ds : String;
+        import std.sumtype      : match;
+        import std.traits       : EnumMembers;
+        import juptune.core.ds  : String;
 
         // Ensure we have enough header bytes.
         if(this._recordReader.bytesLeft < TlsCiphertext.HEADER_SIZE)
@@ -772,11 +777,13 @@ struct TlsSocket(UnderlyingSocketT)
         success = this._recordReader.readBytes(fragmentLength, encryptedRecord);
         assert(success, "bug: success shouldn't be able to be false here?");
 
-        auto result = this._encryptContext.decryptRecordInPlace(
-            encryptedRecord,
-            this._encryptContext.serverIv_sha256,
-            this._encryptContext.serverKey_sha256,
-            record
+        auto result = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.decryptRecordInPlace(
+                cast(ubyte[])encryptedRecord,
+                asClient: true,
+                isForHandshake,
+                record
+            )
         );
         if(result.isError)
             return result.wrapError("when decrypting ciphertext record:");
@@ -817,41 +824,41 @@ struct TlsSocket(UnderlyingSocketT)
 import juptune.event.io : TcpSocket;
 alias TlsTcpSocket = TlsSocket!TcpSocket;
 
-// debug unittest
-// {
-//     import core.time : seconds;
+debug unittest
+{
+    import core.time : seconds;
 
-//     import juptune.event.io : TcpSocket;
-//     import juptune.core.util : resultAssert;
-//     import juptune.event;
+    import juptune.event.io : TcpSocket;
+    import juptune.core.util : resultAssert;
+    import juptune.event;
 
-//     import std.exception;
-//     import std.file : readText;
+    import std.exception;
+    import std.file : readText;
 
-//     auto loop = EventLoop(EventLoopConfig());
-//     loop.addGCThread((){
-//         import juptune.http;
+    auto loop = EventLoop(EventLoopConfig());
+    loop.addGCThread((){
+        import juptune.http;
 
-//         IpAddress ip;
-//         IpAddress.parse(ip, "95.216.24.116", 443).resultAssert;
+        IpAddress ip;
+        IpAddress.parse(ip, "95.216.24.116", 443).resultAssert;
 
-//         auto client = HttpClient(HttpClientConfig().withTlsConfig(
-//             TlsConfig().withReadTimeout(2.seconds).withDumpCerts(true)
-//         ));
-//         client.connectTls(ip, "forum.dlang.org").resultAssert;
+        auto client = HttpClient(HttpClientConfig().withTlsConfig(
+            TlsConfig().withReadTimeout(2.seconds).withDumpCerts(true)
+        ));
+        client.connectTls(ip, "forum.dlang.org").resultAssert;
 
-//         HttpRequest req;
-//         req.withMethod("GET");
-//         req.withPath("/");
-//         req.setHeader("User-Agent", "curl/8.16.0");
-//         req.setHeader("Accept", "*/*");
+        HttpRequest req;
+        req.withMethod("GET");
+        req.withPath("/");
+        req.setHeader("User-Agent", "curl/8.16.0");
+        req.setHeader("Accept", "*/*");
         
-//         HttpResponse resp;
-//         client.request(req, resp).resultAssert;
+        HttpResponse resp;
+        client.request(req, resp).resultAssert;
 
-//         import std.file : write;
-//         debug write("test.html", cast(string)resp.body.slice);
-//     });
-//     loop.join();
-// }
+        import std.file : write;
+        debug write("test.html", cast(string)resp.body.slice);
+    });
+    loop.join();
+}
 
