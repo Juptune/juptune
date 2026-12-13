@@ -421,6 +421,9 @@ struct TlsExtension // It's a bit too annoying to use the auto encoder/decoder f
         ffdhe6144 = 0x0103,
         ffdhe8192 = 0x0104,
 
+        /* rfc10024 */
+        X25519MLKEM768 = 0x11EC,
+
         MAX = 0xFFFF,
     }
 

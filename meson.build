@@ -119,6 +119,7 @@ crypto_srcs = files(
     './src/juptune/crypto2/openssl/wrapper/digest.d',
     './src/juptune/crypto2/openssl/wrapper/helpers.d',
     './src/juptune/crypto2/openssl/wrapper/kdf.d',
+    './src/juptune/crypto2/openssl/wrapper/keyexchange.d',
     './src/juptune/crypto2/openssl/wrapper/package.d',
     './src/juptune/crypto2/openssl/wrapper/parambuilder.d',
     './src/juptune/crypto2/openssl/wrapper/pkey.d',

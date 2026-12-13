@@ -143,7 +143,8 @@ struct TlsSocket(UnderlyingSocketT)
             return Result.make(TlsError.tooManyBytes, "when reading ServerHello, not all bytes needed to be read?");
         stagingWriter.cursor = 0;
 
-        // Setup encryption state
+        // Setup encryption state (readServerHello has already derived the shared secret)
+        assert(this._encryptContext.keyExchangeSharedSecret.length > 0, "bug: shared secret was not derived?");
 
         ubyte[4] reconstructedHeader; // fetchPlaintextHandshakeRecordsIntoStaging doesn't include a few header bytes, so we have to reconstruct the header and feed it into the transcript
         auto reconstructedWriter = MemoryWriter(reconstructedHeader);
@@ -155,13 +156,11 @@ struct TlsSocket(UnderlyingSocketT)
         this._encryptContext.transcript.put(reconstructedHeader[]);
         this._encryptContext.transcript.put(serverHelloReader.buffer);
         
-        ubyte[32] sharedSecret; // TODO: Replace with generic key exchange abstraction.
-        result = this._encryptContext.deriveSharedSecret(sharedSecret);
-        if(result.isError)
-            return result.wrapError("when deriving handshake secrets:");
-
         result = this._encryptContext.encryption.match!(
-            (scope ref provider) => provider.deriveEarlySecrets(this._encryptContext.transcript, sharedSecret),
+            (scope ref provider) => provider.deriveEarlySecrets(
+                this._encryptContext.transcript, 
+                this._encryptContext.keyExchangeSharedSecret,
+            ),
         );
         if(result.isError)
             return result;

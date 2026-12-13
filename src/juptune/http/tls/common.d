@@ -120,28 +120,22 @@ struct EncryptionContext
 {
     import std.digest.sha : SHA256;
 
-    import juptune.core.util            : Result;
-    import juptune.crypto.keyexchange   : X25519PublicKey, X25519PrivateKey;
-    import juptune.data.buffer          : MemoryWriter;
-    import juptune.http.tls.models      : TlsHandshake, TlsExtension, TlsCiphertext, TlsPlaintext;
-    import juptune.http.tls.encryption  : SomeEncryptionProvider;
-
+    import juptune.core.util                : Result;
+    import juptune.crypto2.openssl.wrapper  : OpenSslKeyExchange;
+    import juptune.http.tls.models          : TlsHandshake, TlsExtension;
+    import juptune.http.tls.encryption      : SomeEncryptionProvider;
 
     SHA256 transcript;
-    X25519PublicKey theirPublicKey;
-    X25519PrivateKey ourPrivateKey;
-
     TlsHandshake.CipherSuite cipherSuite;
     TlsExtension.NamedGroup namedGroup;
     SomeEncryptionProvider encryption;
-
-    @nogc nothrow:
-
-    Result deriveSharedSecret(scope out ubyte[32] sharedSecret)
-    {
-        assert(this.cipherSuite == TlsHandshake.CipherSuite.TLS_CHACHA20_POLY1305_SHA256);
-        return this.ourPrivateKey.deriveSharedSecret(this.theirPublicKey, sharedSecret);
-    }
+    
+    // Since we have to generate a keyshare extension client side before we know which algorithm the server selects,
+    // we have to generate a client share for both of our main key exchanges, and then dynamically select which one to use later.
+    OpenSslKeyExchange keyExchange_x25519;
+    OpenSslKeyExchange keyExchange_x25519_mlkem768;
+    ubyte[OpenSslKeyExchange.MAX_SHARED_SECRET_SIZE] keyExchangeSharedSecretBuffer;
+    const(ubyte)[] keyExchangeSharedSecret; // (Slice of keyExchangeSharedSecretBuffer)
 }
 
 uint bytesRequiredForLength(const size_t maxSize) @safe @nogc nothrow pure

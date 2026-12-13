@@ -138,16 +138,7 @@ Result putKeyShareExtension(
 ) @nogc nothrow
 in(state.mustBeIn(State.writeClientHelloExtensions))
 {
-    import juptune.crypto.keyexchange : X25519PrivateKey;
-
-    auto result = X25519PrivateKey.generate(encryption.ourPrivateKey);
-    if(result.isError)
-        return result;
-
-    ubyte[32] x25519PublicKey;
-    result = encryption.ourPrivateKey.getPublicKey(x25519PublicKey[]);
-    if(result.isError)
-        return result;
+    import juptune.crypto2.openssl.wrapper : OpenSslKeyExchange;
 
     return putExtension(buffer, TlsExtension.Type.keyShare, (){
         CanaryLength!(TlsExtension.KeyShareClientHello.clientShares) length;
@@ -155,11 +146,43 @@ in(state.mustBeIn(State.writeClientHelloExtensions))
         if(result.isError)
             return result;
 
-        TlsExtension.KeyShareEntry x25519Entry;
-        x25519Entry.group = TlsExtension.NamedGroup.x25519;
-        x25519Entry.keyExchange = x25519PublicKey[];
-        
-        result = autoEncode!"TlsExtension.KeyShareEntry"(buffer, x25519Entry);
+        // Most favourable option: X25519-ML-KEM-768
+        // result = OpenSslKeyExchange.startWithNewPrivateKeyAsClient(
+        //     OpenSslKeyExchange.Algorithm.x25519MlKem768,
+        //     encryption.keyExchange_x25519_mlkem768,
+        // );
+        // if(result.isError)
+        //     return result;
+
+        // result = encryption.keyExchange_x25519_mlkem768.withOurClientShare(
+        //     (scope clientShare) @trusted @nogc nothrow {
+        //         TlsExtension.KeyShareEntry entry;
+        //         entry.group = TlsExtension.NamedGroup.X25519MLKEM768;
+        //         entry.keyExchange = clientShare;
+                
+        //         return autoEncode!"TlsExtension.KeyShareEntry"(buffer, entry);
+        //     }
+        // );
+        // if(result.isError)
+        //     return result;
+
+        // Least favourable option: X25519
+        result = OpenSslKeyExchange.startWithNewPrivateKeyAsClient(
+            OpenSslKeyExchange.Algorithm.x25519,
+            encryption.keyExchange_x25519,
+        );
+        if(result.isError)
+            return result;
+
+        result = encryption.keyExchange_x25519.withOurClientShare(
+            (scope clientShare) @trusted @nogc nothrow {
+                TlsExtension.KeyShareEntry entry;
+                entry.group = TlsExtension.NamedGroup.x25519;
+                entry.keyExchange = clientShare;
+                
+                return autoEncode!"TlsExtension.KeyShareEntry"(buffer, entry);
+            }
+        );
         if(result.isError)
             return result;
 
@@ -224,7 +247,6 @@ Result readServerHello(
 ) @nogc nothrow
 in(state.mustBeIn(State.readServerHello))
 {
-    import juptune.crypto.keyexchange  : X25519PublicKey;
     import juptune.http.tls.encryption : EncryptionProvider_TLS_CHACHA20_POLY1305_SHA256;
 
     // NOTE: fetchPlaintextHandshakeRecordIntoStaging should have read the entire unencrypted ServerHello into memory,
@@ -256,17 +278,40 @@ in(state.mustBeIn(State.readServerHello))
                 foundKeyShare = true;
 
                 const data = ext.data.keyShare.getValue!(TlsExtension.KeyShareServerHello).serverShare;
-                if(data.group != TlsExtension.NamedGroup.x25519)
-                    return Result.make(TlsError.alertIllegalParameter, "ServerHello's key_share didn't select for x25519 (Juptune Limitation)"); // @suppress(dscanner.style.long_line)
-
                 encryptContext.namedGroup = data.group;
 
-                auto result = X25519PublicKey.fromCopyingBytes(
-                    data.keyExchange,
-                    encryptContext.theirPublicKey
-                );
-                if(result.isError)
-                    return result;
+                switch(data.group) with(TlsExtension.NamedGroup)
+                {
+                    case x25519:
+                        auto result = encryptContext.keyExchange_x25519.withSecretFromTheirServerShare(
+                            serverShare: data.keyExchange,
+                            callback: (scope const sharedSecret) @safe @nogc nothrow {
+                                encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length] = sharedSecret;
+                                encryptContext.keyExchangeSharedSecret = encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length]; // @suppress(dscanner.style.long_line)
+                                return Result.noError;
+                            }
+                        );
+                        if(result.isError)
+                            return result;
+                        break;
+
+                    case X25519MLKEM768:
+                        auto result = encryptContext.keyExchange_x25519_mlkem768.withSecretFromTheirServerShare(
+                            serverShare: data.keyExchange,
+                            callback: (scope const sharedSecret) @safe @nogc nothrow {
+                                encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length] = sharedSecret;
+                                encryptContext.keyExchangeSharedSecret = encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length]; // @suppress(dscanner.style.long_line)
+                                return Result.noError;
+                            }
+                        );
+                        if(result.isError)
+                            return result;
+                        break;
+
+                    default:
+                        return Result.make(TlsError.alertIllegalParameter, "ServerHello's key_share didn't select for x25519 or X25519MLKEM768"); // @suppress(dscanner.style.long_line)
+                }
+
                 break;
 
             case supportedVersions:
