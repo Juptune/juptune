@@ -164,6 +164,8 @@ struct TlsSocket(UnderlyingSocketT)
         );
         if(result.isError)
             return result;
+        this._encryptContext.keyExchangeSharedSecret = null;
+        this._encryptContext.keyExchangeSharedSecretBuffer[] = 0;
 
         // Check for and ignore changeCipherSpec
 
