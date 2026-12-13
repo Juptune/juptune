@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  * Author: Bradley Chatha
  */
-module juptune.crypto2.openssl.wrapper.bignum;
+module juptune.crypto.openssl.wrapper.bignum;
 
 import juptune.core.util : Result;
 
@@ -15,7 +15,7 @@ import juptune.core.util : Result;
  + ++/
 struct OpenSslBigNumBase(bool isSensitive)
 {
-    import juptune.crypto2.openssl.binding.bn : BIGNUM, BN_new, BN_free, BN_secure_new, BN_clear_free, BN_bin2bn;
+    import juptune.crypto.openssl.binding.bn : BIGNUM, BN_new, BN_free, BN_secure_new, BN_clear_free, BN_bin2bn;
 
     private
     {
@@ -83,7 +83,7 @@ struct OpenSslBigNumBase(bool isSensitive)
         typeof(this).fromBigEndianBytes([0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00]); // @suppress(dscanner.style.long_line)
     }
 
-    package(juptune.crypto2) BIGNUM* handle() => this._handle;
+    package(juptune.crypto) BIGNUM* handle() => this._handle;
 }
 
 /// Uses OpenSSL's secure heap for allocation and deallocation zeroes out the underlying memory.

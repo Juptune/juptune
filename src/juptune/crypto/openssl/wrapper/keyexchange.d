@@ -4,10 +4,10 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  * Author: Bradley Chatha
  */
-module juptune.crypto2.openssl.wrapper.keyexchange;
+module juptune.crypto.openssl.wrapper.keyexchange;
 
 import juptune.core.util                       : Result;
-import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
+import juptune.crypto.openssl.wrapper.helpers : opensslErrorToResult;
 
 /++
  + A high-level wrapper around OpenSSL's various key exchange functions.
@@ -21,7 +21,7 @@ import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
 struct OpenSslKeyExchange
 {
     import juptune.core.ds                 : Array;
-    import juptune.crypto2.openssl.binding : EVP_PKEY;
+    import juptune.crypto.openssl.binding : EVP_PKEY;
 
     /// (see `withOurClientShare`)
     enum MAX_CLIENT_SHARE_SIZE_FOR_STACK = 32;
@@ -55,7 +55,7 @@ struct OpenSslKeyExchange
 
     ~this() @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : EVP_PKEY_free;
+        import juptune.crypto.openssl.binding : EVP_PKEY_free;
 
         if(this._ourPrivateKey !is null)
         {
@@ -91,7 +91,7 @@ struct OpenSslKeyExchange
         out OpenSslKeyExchange output,
     ) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding :
+        import juptune.crypto.openssl.binding :
             EVP_PKEY_CTX_new_from_name,
             EVP_PKEY_CTX_free,
             EVP_PKEY_keygen_init,
@@ -144,7 +144,7 @@ struct OpenSslKeyExchange
     in(this._weAreTheClient, "bug: withOurClientShare can only be called when we're the client")
     in(this._ourPrivateKey !is null, "bug: cannot call withOurClientShare with an uninitialised key exchange")
     {
-        import juptune.crypto2.openssl.binding :
+        import juptune.crypto.openssl.binding :
             EVP_PKEY_get_raw_public_key
         ;
 
@@ -209,7 +209,7 @@ struct OpenSslKeyExchange
     in(this._theirPublicKey is null, "bug: cannot call withSecretFromTheirServerShare multiple times")
     in(serverShare.length == this.serverShareSizeInBytes, "bug: serverShare.length != serverShareSizeInBytes")
     {
-        import juptune.crypto2.openssl.binding :
+        import juptune.crypto.openssl.binding :
             EVP_PKEY_new_raw_public_key_ex,
             EVP_PKEY_CTX_new,
             EVP_PKEY_CTX_free,

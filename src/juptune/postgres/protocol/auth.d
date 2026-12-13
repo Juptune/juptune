@@ -68,7 +68,7 @@ private Result authSasl(
     scope PostgresProtocol.MessageHandlerT handleExtraMessage,
 ) @nogc nothrow
 {
-    import juptune.crypto2.rng : cryptoFillBufferFromAlphabet;
+    import juptune.crypto.rng : cryptoFillBufferFromAlphabet;
     import juptune.postgres.protocol.decode : decodeSaslContinue, decodeAuthentication, decodeSaslComplete;
     import juptune.postgres.protocol.encode : sendSaslInitialResponse, sendSaslResponse;
 

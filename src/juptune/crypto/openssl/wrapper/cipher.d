@@ -4,10 +4,10 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  * Author: Bradley Chatha
  */
-module juptune.crypto2.openssl.wrapper.cipher;
+module juptune.crypto.openssl.wrapper.cipher;
 
 import juptune.core.util                       : Result;
-import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
+import juptune.crypto.openssl.wrapper.helpers : opensslErrorToResult;
 
 /++
  + A wrapper around an OpenSSL cipher (EVP_CIPHER).
@@ -20,7 +20,7 @@ import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
  + ++/
 shared struct OpenSslCipher
 {
-    import juptune.crypto2.openssl.binding : EVP_CIPHER, EVP_CIPHER_get_key_length, EVP_CIPHER_get_iv_length;
+    import juptune.crypto.openssl.binding : EVP_CIPHER, EVP_CIPHER_get_key_length, EVP_CIPHER_get_iv_length;
 
     enum Algorithm
     {
@@ -42,7 +42,7 @@ shared struct OpenSslCipher
         invariant(this._handle !is null, "bug: attempted to use an uninitialised cipher");
     }
 
-    package(juptune.crypto2) EVP_CIPHER* handle() @trusted @nogc nothrow const => cast(EVP_CIPHER*)this._handle; // (remove implicit shared)
+    package(juptune.crypto) EVP_CIPHER* handle() @trusted @nogc nothrow const => cast(EVP_CIPHER*)this._handle; // (remove implicit shared)
 
     /// Returns: The identifier used by OpenSSL to refer to this cipher.
     string identifier() @safe @nogc nothrow const => this._opensslIdentifier;
@@ -57,7 +57,7 @@ shared struct OpenSslCipher
 // We only need to fetch the EVP_CIPHER for each algorithm a single time, so we'll do it on startup
 shared static this()
 {
-    import juptune.crypto2.openssl.binding : EVP_CIPHER_fetch;
+    import juptune.crypto.openssl.binding : EVP_CIPHER_fetch;
 
     OpenSslCipher[OpenSslCipher.Algorithm] byAlgorithm;
 
@@ -91,7 +91,7 @@ shared static this()
  + ++/
 struct OpenSslCipherInstance(string CipherType)
 {
-    import juptune.crypto2.openssl.binding : EVP_CIPHER_CTX;
+    import juptune.crypto.openssl.binding : EVP_CIPHER_CTX;
 
     private
     {
@@ -106,7 +106,7 @@ struct OpenSslCipherInstance(string CipherType)
 
     ~this() @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : EVP_CIPHER_CTX_free;
+        import juptune.crypto.openssl.binding : EVP_CIPHER_CTX_free;
 
         if(this._encryptCtx is null && this._decryptCtx is null)
             return;
@@ -129,8 +129,8 @@ struct OpenSslCipherInstance(string CipherType)
      + ++/
     static Result fromCipher(OpenSslCipher cipher, scope out OpenSslCipherInstance output) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : EVP_CIPHER_CTX_new;
-        import juptune.crypto2.openssl.wrapper : OpenSslError;
+        import juptune.crypto.openssl.binding : EVP_CIPHER_CTX_new;
+        import juptune.crypto.openssl.wrapper : OpenSslError;
 
         output._encryptCtx = EVP_CIPHER_CTX_new();
         output._decryptCtx = EVP_CIPHER_CTX_new();
@@ -178,7 +178,7 @@ struct OpenSslCipherInstance(string CipherType)
         in(inoutToEncrypt.length > 0, "bug: inoutToEncrypt is empty")
         in(inoutToEncrypt.length <= int.max, "bug: inoutToEncrypt can only be at most int.max in size")
         {
-            import juptune.crypto2.openssl.binding : 
+            import juptune.crypto.openssl.binding : 
                 EVP_CIPHER_CTX_get_tag_length,
                 EVP_CIPHER_CTX_set_padding,
                 EVP_CIPHER_CTX_reset,
@@ -272,7 +272,7 @@ struct OpenSslCipherInstance(string CipherType)
         in(inoutToDecrypt.length > 0, "bug: inoutToDecrypt is empty")
         in(inoutToDecrypt.length <= int.max, "bug: inoutToDecrypt can only be at most int.max in size")
         {
-            import juptune.crypto2.openssl.binding : 
+            import juptune.crypto.openssl.binding : 
                 EVP_CIPHER_CTX_get_tag_length,
                 EVP_CIPHER_CTX_set_padding,
                 EVP_CIPHER_CTX_reset,

@@ -11,7 +11,7 @@ import std.sumtype    : SumType;
 import std.traits     : isInstanceOf;
 
 import juptune.core.util               : Result;
-import juptune.crypto2.openssl.wrapper : OpenSslCipher, OpenSslMessageDigest, OpenSslHkdf;
+import juptune.crypto.openssl.wrapper : OpenSslCipher, OpenSslMessageDigest, OpenSslHkdf;
 
 private enum isShaDigest(T) = isInstanceOf!(SHA, T);
 
@@ -33,7 +33,7 @@ if(isShaDigest!ShaDigestT)
     import std.traits : ReturnType;
 
     import juptune.core.util               : StateMachineTypes;
-    import juptune.crypto2.openssl.wrapper : OpenSslCipherInstanceAead;
+    import juptune.crypto.openssl.wrapper : OpenSslCipherInstanceAead;
     import juptune.data                    : MemoryWriter;
     import juptune.http.tls.models         : TlsCiphertext, TlsPlaintext;
 

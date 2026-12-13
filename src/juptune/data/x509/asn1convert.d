@@ -31,7 +31,7 @@ import juptune.asn1.generated.raw.PKIX1Implicit88_1_3_6_1_5_5_7_0_19
             Asn1CertificatePolicies = CertificatePolicies
         ;
 
-import juptune.crypto2.openssl.wrapper : OpenSslEcKey;
+import juptune.crypto.openssl.wrapper : OpenSslEcKey;
 
 // A `Result` error enum.
 enum X509Error
@@ -61,7 +61,7 @@ abstract class X509SignatureAlgorithm
 {
     import std.sumtype : SumType, match;
 
-    import juptune.crypto2.openssl.wrapper : OpenSslMessageDigest;
+    import juptune.crypto.openssl.wrapper : OpenSslMessageDigest;
 
     /// (UDA for generating code that automatically finds RSA-based signature algorithms)
     static struct Rsa {}

@@ -12,9 +12,9 @@
  *  The contents of this file originated from "rsa.h" from the original OpenSSH source code, however it's been hand-translated from C to D.
  */
 
-module juptune.crypto2.openssl.binding.rsa;
+module juptune.crypto.openssl.binding.rsa;
 
-import juptune.crypto2.openssl.binding.params : OSSL_PARAM;
+import juptune.crypto.openssl.binding.params : OSSL_PARAM;
 
 extern(C) @nogc nothrow:
 
