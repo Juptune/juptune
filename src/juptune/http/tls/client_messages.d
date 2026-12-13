@@ -46,7 +46,7 @@ Result putClientHello(
 ) @nogc nothrow
 in(state.mustBeIn(State.waitingToStart))
 {
-    import juptune.crypto.rng : cryptoFillBuffer;
+    import juptune.crypto2.rng : cryptoFillBuffer;
 
     state.mustTransition!(State.waitingToStart, State.startClientHello);
 
@@ -64,7 +64,7 @@ in(state.mustBeIn(State.waitingToStart))
     // Encode the main body of ClientHello + some static extention bytes
     
     ubyte[32] handshakeRandom;
-    cryptoFillBuffer(handshakeRandom);
+    cryptoFillBuffer(handshakeRandom, usePrivateSeed: false);
 
     TlsHandshake.ClientHello clientHello;
     clientHello.legacyVersion = TLS_VERSION_12;

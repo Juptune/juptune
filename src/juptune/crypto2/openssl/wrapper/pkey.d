@@ -38,8 +38,6 @@ private mixin template Pkey()
 private mixin template Ctx()
 {
     import juptune.crypto2.openssl.binding : EVP_PKEY_CTX, EVP_PKEY_CTX_free;
-    import juptune.crypto.openssl;
-    import juptune.crypto2.openssl.evp;
 
     private
     {

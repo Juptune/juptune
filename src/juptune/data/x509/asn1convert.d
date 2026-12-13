@@ -31,7 +31,6 @@ import juptune.asn1.generated.raw.PKIX1Implicit88_1_3_6_1_5_5_7_0_19
             Asn1CertificatePolicies = CertificatePolicies
         ;
 
-import juptune.crypto.ecdsa : EcdsaGroupName;
 import juptune.crypto2.openssl.wrapper : OpenSslEcKey;
 
 // A `Result` error enum.
