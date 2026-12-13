@@ -121,7 +121,7 @@ struct EncryptionContext
     import std.digest.sha : SHA256;
 
     import juptune.core.util                : Result;
-    import juptune.crypto2.openssl.wrapper  : OpenSslKeyExchange;
+    import juptune.crypto.openssl.wrapper  : OpenSslKeyExchange;
     import juptune.http.tls.models          : TlsHandshake, TlsExtension;
     import juptune.http.tls.encryption      : SomeEncryptionProvider;
 

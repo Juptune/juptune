@@ -4,14 +4,14 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  * Author: Bradley Chatha
  */
-module juptune.crypto2.openssl.wrapper.kdf;
+module juptune.crypto.openssl.wrapper.kdf;
 
 import juptune.core.util                       : Result;
-import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
+import juptune.crypto.openssl.wrapper.helpers : opensslErrorToResult;
 
 private shared struct OpenSslKdf
 {
-    import juptune.crypto2.openssl.binding : EVP_KDF;
+    import juptune.crypto.openssl.binding : EVP_KDF;
 
     enum Algorithm
     {
@@ -31,7 +31,7 @@ private shared struct OpenSslKdf
         invariant(this._handle !is null, "bug: attempted to use an uninitialised KDF algorithm");
     }
 
-    package(juptune.crypto2) EVP_KDF* handle() @trusted @nogc nothrow const => cast(EVP_KDF*)this._handle; // (remove implicit shared)
+    package(juptune.crypto) EVP_KDF* handle() @trusted @nogc nothrow const => cast(EVP_KDF*)this._handle; // (remove implicit shared)
 
     /// Returns: The identifier used by OpenSSL to refer to this cipher.
     string identifier() @safe @nogc nothrow const => this._opensslIdentifier;
@@ -40,7 +40,7 @@ private shared struct OpenSslKdf
 // We only need to fetch the EVP_KDF for each algorithm a single time, so we'll do it on startup
 shared static this()
 {
-    import juptune.crypto2.openssl.binding : EVP_KDF_fetch;
+    import juptune.crypto.openssl.binding : EVP_KDF_fetch;
 
     OpenSslKdf[OpenSslKdf.Algorithm] byAlgorithm;
 
@@ -63,7 +63,7 @@ shared static this()
 
 private mixin template Ctx()
 {
-    import juptune.crypto2.openssl.binding : EVP_KDF_CTX, EVP_KDF_CTX_free;
+    import juptune.crypto.openssl.binding : EVP_KDF_CTX, EVP_KDF_CTX_free;
 
     private
     {
@@ -89,7 +89,7 @@ private mixin template Ctx()
  + ++/
 struct OpenSslHkdf
 {
-    import juptune.crypto2.openssl.wrapper.digest : OpenSslMessageDigest;
+    import juptune.crypto.openssl.wrapper.digest : OpenSslMessageDigest;
 
     mixin Ctx;
 
@@ -102,7 +102,7 @@ struct OpenSslHkdf
 
     static Result make(OpenSslMessageDigest.Algorithm digest, scope out OpenSslHkdf output) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : EVP_KDF_CTX_new;
+        import juptune.crypto.openssl.binding : EVP_KDF_CTX_new;
 
         output._handle = EVP_KDF_CTX_new(OpenSslKdf.g_byAlgorithm[OpenSslKdf.Algorithm.hkdf].handle);
         if(output._handle is null)
@@ -128,8 +128,8 @@ struct OpenSslHkdf
         scope ubyte[]        outNewKey,
     ) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding              : EVP_KDF_derive, EVP_KDF_CTX_reset;
-        import juptune.crypto2.openssl.wrapper.parambuilder : OpenSslParameters, opensslBuildParameters;
+        import juptune.crypto.openssl.binding              : EVP_KDF_derive, EVP_KDF_CTX_reset;
+        import juptune.crypto.openssl.wrapper.parambuilder : OpenSslParameters, opensslBuildParameters;
         
         static struct Params
         {
@@ -163,8 +163,8 @@ struct OpenSslHkdf
         scope ubyte[]        outNewKey,
     ) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding              : EVP_KDF_derive, EVP_KDF_CTX_reset;
-        import juptune.crypto2.openssl.wrapper.parambuilder : OpenSslParameters, opensslBuildParameters;
+        import juptune.crypto.openssl.binding              : EVP_KDF_derive, EVP_KDF_CTX_reset;
+        import juptune.crypto.openssl.wrapper.parambuilder : OpenSslParameters, opensslBuildParameters;
         
         static struct Params
         {

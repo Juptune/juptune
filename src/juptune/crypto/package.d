@@ -4,25 +4,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  * Author: Bradley Chatha
  */
-
 module juptune.crypto;
 
 public import
-    juptune.crypto.aead,
-    juptune.crypto.ecdsa,
-    juptune.crypto.hkdf,
-    juptune.crypto.keyexchange,
-    juptune.crypto.memory,
-    juptune.crypto.rng,
-    juptune.crypto.rsa
+    juptune.crypto.rng
 ;
-
-shared static this()
-{
-    version(Juptune_LibSodium)
-    {
-        import juptune.crypto.libsodium;
-        const result = sodium_init();
-        assert(result == 0, "Failed to initialize libsodium");
-    }
-}

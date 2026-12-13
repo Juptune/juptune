@@ -4,21 +4,13 @@ project(
     'juptune', 
     'd',
     license: 'MPL-2.0',
-    version: '0.0.1',
+    version: '0.2.0',
     meson_version: '>=1.1'
 )
 
 #### Dependencies ####
 
 juptune_d_versions = []
-
-libsodium_dep = dependency('libsodium', version: '>=1.0.20')
-if libsodium_dep.found() # Currently not optional, but just in case in the future.
-    message('Found libsodium, enabling Juptune_LibSodium.')
-    juptune_d_versions += ['Juptune_LibSodium']
-else
-    error('No cryptography library found.')
-endif
 
 openssl_dep = dependency('openssl', version: '>=3.5.0')
 if openssl_dep.version().startswith('3')
@@ -95,37 +87,26 @@ core_srcs = files(
 )
 
 crypto_srcs = files(
-    './src/juptune/crypto/aead.d',
-    './src/juptune/crypto/ecdsa.d',
-    './src/juptune/crypto/libsodium.di',
-    './src/juptune/crypto/memory.d',
-    './src/juptune/crypto/hkdf.d',
-    './src/juptune/crypto/keyexchange.d',
-    './src/juptune/crypto/openssl.d',
+    './src/juptune/crypto/openssl/binding/bn.d',
+    './src/juptune/crypto/openssl/binding/err.d',
+    './src/juptune/crypto/openssl/binding/evp.d',
+    './src/juptune/crypto/openssl/binding/package.d',
+    './src/juptune/crypto/openssl/binding/params.d',
+    './src/juptune/crypto/openssl/binding/rand.d',
+    './src/juptune/crypto/openssl/binding/rsa.d',
+
+    './src/juptune/crypto/openssl/wrapper/bignum.d',
+    './src/juptune/crypto/openssl/wrapper/cipher.d',
+    './src/juptune/crypto/openssl/wrapper/digest.d',
+    './src/juptune/crypto/openssl/wrapper/helpers.d',
+    './src/juptune/crypto/openssl/wrapper/kdf.d',
+    './src/juptune/crypto/openssl/wrapper/keyexchange.d',
+    './src/juptune/crypto/openssl/wrapper/package.d',
+    './src/juptune/crypto/openssl/wrapper/parambuilder.d',
+    './src/juptune/crypto/openssl/wrapper/pkey.d',
+
     './src/juptune/crypto/package.d',
     './src/juptune/crypto/rng.d',
-    './src/juptune/crypto/rsa.d',
-
-    './src/juptune/crypto2/openssl/binding/bn.d',
-    './src/juptune/crypto2/openssl/binding/err.d',
-    './src/juptune/crypto2/openssl/binding/evp.d',
-    './src/juptune/crypto2/openssl/binding/package.d',
-    './src/juptune/crypto2/openssl/binding/params.d',
-    './src/juptune/crypto2/openssl/binding/rand.d',
-    './src/juptune/crypto2/openssl/binding/rsa.d',
-
-    './src/juptune/crypto2/openssl/wrapper/bignum.d',
-    './src/juptune/crypto2/openssl/wrapper/cipher.d',
-    './src/juptune/crypto2/openssl/wrapper/digest.d',
-    './src/juptune/crypto2/openssl/wrapper/helpers.d',
-    './src/juptune/crypto2/openssl/wrapper/kdf.d',
-    './src/juptune/crypto2/openssl/wrapper/keyexchange.d',
-    './src/juptune/crypto2/openssl/wrapper/package.d',
-    './src/juptune/crypto2/openssl/wrapper/parambuilder.d',
-    './src/juptune/crypto2/openssl/wrapper/pkey.d',
-
-    './src/juptune/crypto2/package.d',
-    './src/juptune/crypto2/rng.d',
 )
 
 data_srcs = files(
@@ -222,7 +203,7 @@ juptune_data_dep = declare_dependency(
 
 juptune_crypto_dep = declare_dependency(
     sources: crypto_srcs,
-    dependencies: [juptune_core_dep, juptune_data_dep, libsodium_dep, openssl_dep],
+    dependencies: [juptune_core_dep, juptune_data_dep, openssl_dep],
 )
 
 juptune_event_dep = declare_dependency(

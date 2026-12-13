@@ -9,22 +9,12 @@
  *  https://www.openssl.org/source/license.html
  *
  * Significant Changes:
- *  The contents of this file originated from "bn.h" from the original OpenSSH source code, however it's been hand-translated from C to D.
+ *  The contents of this file originated from "rand.h" from the original OpenSSH source code, however it's been hand-translated from C to D.
  */
 
-module juptune.crypto2.openssl.bn;
+module juptune.crypto.openssl.binding.rand;
 
 extern(C) @nogc nothrow:
-        
-struct BIGNUM {}
 
-// For public keys
-BIGNUM* BN_new();
-void BN_free(BIGNUM* a);
-
-// For private keys
-BIGNUM* BN_secure_new();
-void BN_clear_free(BIGNUM* a);
-
-BIGNUM* BN_bin2bn(const(ubyte)* s, int len, BIGNUM* ret);
-int BN_hex2bn(BIGNUM** a, const(char)* str);
+int RAND_bytes(ubyte* buf, int num);
+int RAND_priv_bytes(ubyte* buf, int num);

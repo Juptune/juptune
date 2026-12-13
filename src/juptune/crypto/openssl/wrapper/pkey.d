@@ -4,13 +4,13 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  * Author: Bradley Chatha
  */
-module juptune.crypto2.openssl.wrapper.pkey;
+module juptune.crypto.openssl.wrapper.pkey;
 
 import juptune.core.util : Result;
 
 private mixin template Pkey()
 {
-    import juptune.crypto2.openssl.binding : EVP_PKEY, EVP_PKEY_free;
+    import juptune.crypto.openssl.binding : EVP_PKEY, EVP_PKEY_free;
 
     private
     {
@@ -37,9 +37,7 @@ private mixin template Pkey()
 
 private mixin template Ctx()
 {
-    import juptune.crypto2.openssl.binding : EVP_PKEY_CTX, EVP_PKEY_CTX_free;
-    import juptune.crypto.openssl;
-    import juptune.crypto2.openssl.evp;
+    import juptune.crypto.openssl.binding : EVP_PKEY_CTX, EVP_PKEY_CTX_free;
 
     private
     {
@@ -69,7 +67,7 @@ struct OpenSslRsaKey
 {
     mixin Pkey;
 
-    import juptune.crypto2.openssl.binding :
+    import juptune.crypto.openssl.binding :
         RSA_NO_PADDING,
         RSA_PKCS1_OAEP_PADDING,
         RSA_PKCS1_PADDING,
@@ -77,7 +75,7 @@ struct OpenSslRsaKey
         RSA_PKCS1_WITH_TLS_PADDING,
         RSA_X931_PADDING
     ;
-    import juptune.crypto2.openssl.wrapper : OpenSslMessageDigest;
+    import juptune.crypto.openssl.wrapper : OpenSslMessageDigest;
 
     /// An enum containing all of the valid padding modes when using RSA keys for certain operations (e.g. signature verification)
     enum Padding
@@ -189,8 +187,8 @@ struct OpenSslRsaKey
     {
         import std.typecons : Nullable;
 
-        import juptune.crypto2.openssl.binding : OSSL_PARAM;
-        import juptune.crypto2.openssl.wrapper : OpenSslBigNum, OpenSslBigNumSensitive;
+        import juptune.crypto.openssl.binding : OSSL_PARAM;
+        import juptune.crypto.openssl.wrapper : OpenSslBigNum, OpenSslBigNumSensitive;
 
         static struct Params
         {
@@ -247,13 +245,13 @@ struct OpenSslRsaKey
         scope Result delegate(scope ref OpenSslVerifySignatureContext ctx) @safe @nogc nothrow callback
     ) @safe @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : 
+        import juptune.crypto.openssl.binding : 
             EVP_PKEY_CTX,
             EVP_PKEY_CTX_set_rsa_padding,
             EVP_PKEY_CTX_set_signature_md
         ;
 
-        import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+        import juptune.crypto.openssl.wrapper : opensslErrorToResult;
 
         OpenSslVerifySignatureContext ctx;
         auto result = OpenSslVerifySignatureContext.make(
@@ -291,7 +289,7 @@ struct OpenSslEcKey
 {
     mixin Pkey;
 
-    import juptune.crypto2.openssl.wrapper : OpenSslMessageDigest;
+    import juptune.crypto.openssl.wrapper : OpenSslMessageDigest;
 
     enum NamedCurve : string
     {
@@ -418,8 +416,8 @@ struct OpenSslEcKey
     {
         import std.typecons : Nullable;
 
-        import juptune.crypto2.openssl.binding : OSSL_PARAM;
-        import juptune.crypto2.openssl.wrapper : OpenSslBigNum, OpenSslBigNumSensitive;
+        import juptune.crypto.openssl.binding : OSSL_PARAM;
+        import juptune.crypto.openssl.wrapper : OpenSslBigNum, OpenSslBigNumSensitive;
 
         static struct Params
         {
@@ -474,12 +472,12 @@ struct OpenSslEcKey
         scope Result delegate(scope ref OpenSslVerifySignatureContext ctx) @safe @nogc nothrow callback
     ) @safe @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : 
+        import juptune.crypto.openssl.binding : 
             EVP_PKEY_CTX,
             EVP_PKEY_CTX_set_signature_md
         ;
 
-        import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+        import juptune.crypto.openssl.wrapper : opensslErrorToResult;
 
         OpenSslVerifySignatureContext ctx;
         auto result = OpenSslVerifySignatureContext.make(
@@ -512,8 +510,8 @@ struct OpenSslVerifySignatureContext
 {
     mixin Ctx;
 
-    import juptune.crypto2.openssl.binding : EVP_PKEY;
-    import juptune.crypto2.openssl.wrapper : OpenSslMessageDigest;
+    import juptune.crypto.openssl.binding : EVP_PKEY;
+    import juptune.crypto.openssl.wrapper : OpenSslMessageDigest;
 
     private
     {
@@ -530,12 +528,12 @@ struct OpenSslVerifySignatureContext
         scope out OpenSslVerifySignatureContext output,
     ) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : 
+        import juptune.crypto.openssl.binding : 
             EVP_PKEY_CTX_new,
             EVP_PKEY_verify_init
         ;
 
-        import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+        import juptune.crypto.openssl.wrapper : opensslErrorToResult;
 
         auto ctx = EVP_PKEY_CTX_new(pkey, null);
         if(ctx is null)
@@ -612,8 +610,8 @@ struct OpenSslVerifySignatureContext
         scope out bool       isAMatch,
     ) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : EVP_PKEY_verify;
-        import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+        import juptune.crypto.openssl.binding : EVP_PKEY_verify;
+        import juptune.crypto.openssl.wrapper : opensslErrorToResult;
 
         auto ret = EVP_PKEY_verify(
             this._handle,
@@ -636,12 +634,12 @@ private struct FromDataContext
 
     static Result fromName(string keyAlgName, scope out FromDataContext output) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : 
+        import juptune.crypto.openssl.binding : 
             EVP_PKEY_CTX_new_from_name,
             EVP_PKEY_fromdata_init
         ;
 
-        import juptune.crypto2.openssl.wrapper : opensslErrorToResult;
+        import juptune.crypto.openssl.wrapper : opensslErrorToResult;
 
         auto ctx = EVP_PKEY_CTX_new_from_name(null, keyAlgName.ptr, null);
         if(ctx is null)
@@ -664,14 +662,14 @@ private struct FromDataContext
         scope out PkeyT     output
     ) @trusted @nogc nothrow
     {
-        import juptune.crypto2.openssl.binding : 
+        import juptune.crypto.openssl.binding : 
             EVP_PKEY_fromdata,
             EVP_PKEY_PUBLIC_KEY,
             EVP_PKEY_KEYPAIR,
             OSSL_PARAM
         ;
 
-        import juptune.crypto2.openssl.wrapper : 
+        import juptune.crypto.openssl.wrapper : 
             OpenSslParameters,
             OpenSslParametersSensitive,
             opensslBuildParameters,

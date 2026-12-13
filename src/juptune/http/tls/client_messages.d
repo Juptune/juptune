@@ -64,7 +64,7 @@ in(state.mustBeIn(State.waitingToStart))
     // Encode the main body of ClientHello + some static extention bytes
     
     ubyte[32] handshakeRandom;
-    cryptoFillBuffer(handshakeRandom);
+    cryptoFillBuffer(handshakeRandom, usePrivateSeed: false);
 
     TlsHandshake.ClientHello clientHello;
     clientHello.legacyVersion = TLS_VERSION_12;
@@ -138,7 +138,7 @@ Result putKeyShareExtension(
 ) @nogc nothrow
 in(state.mustBeIn(State.writeClientHelloExtensions))
 {
-    import juptune.crypto2.openssl.wrapper : OpenSslKeyExchange;
+    import juptune.crypto.openssl.wrapper : OpenSslKeyExchange;
 
     return putExtension(buffer, TlsExtension.Type.keyShare, (){
         CanaryLength!(TlsExtension.KeyShareClientHello.clientShares) length;
@@ -611,7 +611,7 @@ in(state.mustBeIn(State.readEncryptedServerHello))
     import std.sumtype : match;
 
     import juptune.core.ds                 : String;
-    import juptune.crypto2.openssl.wrapper : OpenSslRsaKey, OpenSslEcKey, OpenSslMessageDigest;
+    import juptune.crypto.openssl.wrapper : OpenSslRsaKey, OpenSslEcKey, OpenSslMessageDigest;
     import juptune.data                    : MemoryWriter, X509PublicKeyAlgorithm;
 
     TlsHandshake.CertificateVerify verify;

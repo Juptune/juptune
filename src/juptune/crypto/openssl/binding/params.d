@@ -12,9 +12,9 @@
  *  The contents of this file originated from "params.h" from the original OpenSSH source code, however it's been hand-translated from C to D.
  */
 
-module juptune.crypto2.openssl.binding.params;
+module juptune.crypto.openssl.binding.params;
 
-import juptune.crypto2.openssl.binding.bn : BIGNUM;
+import juptune.crypto.openssl.binding.bn : BIGNUM;
 
 extern(C) @nogc nothrow:
 

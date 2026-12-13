@@ -297,7 +297,7 @@ Result x509VerifySignature(
     
     Result handleRsa()
     {
-        import juptune.crypto2.openssl.wrapper : OpenSslRsaKey, OpenSslMessageDigest;
+        import juptune.crypto.openssl.wrapper : OpenSslRsaKey, OpenSslMessageDigest;
 
         // Decode the trust anchor's public key
         OpenSslRsaKey publicKey;
@@ -327,7 +327,7 @@ Result x509VerifySignature(
 
     Result handleEcdsa(EcpkParameters params)
     {
-        import juptune.crypto2.openssl.wrapper : OpenSslEcKey, OpenSslMessageDigest;
+        import juptune.crypto.openssl.wrapper : OpenSslEcKey, OpenSslMessageDigest;
         import juptune.data.x509.asn1convert   : x509HandleNamedCurveIdentifierRfc5480;
 
         if(!params.isNamedCurve)

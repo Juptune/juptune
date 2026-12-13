@@ -34,7 +34,7 @@ BuildRequires:  ldc-phobos-devel
 BuildRequires:  ldc-runtime-devel
 BuildRequires:  meson
 BuildRequires:  pkgconfig
-BuildRequires:  pkgconfig(libsodium)
+BuildRequires:  pkgconfig(libssl)
 ExclusiveArch:  x86_64
 
 %description

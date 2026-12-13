@@ -12,9 +12,9 @@
  *  The contents of this file originated from "evp.h.in" from the original OpenSSH source code, however it's been hand-translated from C to D.
  */
 
-module juptune.crypto2.openssl.evp;
+module juptune.crypto.openssl.binding.evp;
 
-import juptune.crypto2.openssl.binding.params : OSSL_PARAM;
+import juptune.crypto.openssl.binding.params : OSSL_PARAM;
 
 extern(C) @nogc nothrow:
 

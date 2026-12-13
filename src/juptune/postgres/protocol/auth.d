@@ -68,7 +68,7 @@ private Result authSasl(
     scope PostgresProtocol.MessageHandlerT handleExtraMessage,
 ) @nogc nothrow
 {
-    import juptune.crypto.rng : cryptoFillBuffer, cryptoFillBufferFromAlphabet;
+    import juptune.crypto.rng : cryptoFillBufferFromAlphabet;
     import juptune.postgres.protocol.decode : decodeSaslContinue, decodeAuthentication, decodeSaslComplete;
     import juptune.postgres.protocol.encode : sendSaslInitialResponse, sendSaslResponse;
 
@@ -84,9 +84,9 @@ private Result authSasl(
     uint iterationCount;
 
     // Generate a nonce of printable chars
-    static immutable string PRINTABLE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-!$%^&*()[];:'@{}#<.>"; // @suppress(dscanner.style.long_line)
+    static immutable PRINTABLE_CHARS = cast(immutable(ubyte)[])"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-!$%^&*()[];:'@{}#<.>"; // @suppress(dscanner.style.long_line)
     ubyte[32] nonce;
-    cryptoFillBufferFromAlphabet(nonce, cast(const(ubyte)[])PRINTABLE_CHARS);
+    cryptoFillBufferFromAlphabet!PRINTABLE_CHARS(nonce, usePrivateSeed: false);
 
     /++ First, send a SASLInitialResponse message with the client-first-message ++/
     auto result = sendSaslInitialResponse(psql, nonce, username, authMessageTranscript);
