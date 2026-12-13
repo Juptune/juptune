@@ -74,6 +74,8 @@ struct TlsSocket(UnderlyingSocketT)
     ) @nogc nothrow
     in(stagingBuffer.length > 0, "stagingBuffer is empty")
     {
+        import std.sumtype : match;
+
         import juptune.http.tls.client_messages : 
             putClientHello, 
             putServerNameIndicatorExtension,
@@ -141,7 +143,8 @@ struct TlsSocket(UnderlyingSocketT)
             return Result.make(TlsError.tooManyBytes, "when reading ServerHello, not all bytes needed to be read?");
         stagingWriter.cursor = 0;
 
-        // Setup encryption state
+        // Setup encryption state (readServerHello has already derived the shared secret)
+        assert(this._encryptContext.keyExchangeSharedSecret.length > 0, "bug: shared secret was not derived?");
 
         ubyte[4] reconstructedHeader; // fetchPlaintextHandshakeRecordsIntoStaging doesn't include a few header bytes, so we have to reconstruct the header and feed it into the transcript
         auto reconstructedWriter = MemoryWriter(reconstructedHeader);
@@ -153,20 +156,16 @@ struct TlsSocket(UnderlyingSocketT)
         this._encryptContext.transcript.put(reconstructedHeader[]);
         this._encryptContext.transcript.put(serverHelloReader.buffer);
         
-        auto tempTranscript = this._encryptContext.transcript;
-        this._encryptContext.clientHello_serverHello_transcriptHash = tempTranscript.finish();
-
-        result = this._encryptContext.deriveSharedSecret();
+        result = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.deriveEarlySecrets(
+                this._encryptContext.transcript, 
+                this._encryptContext.keyExchangeSharedSecret,
+            ),
+        );
         if(result.isError)
-            return result.wrapError("when deriving handshake secrets:");
-
-        result = this._encryptContext.deriveHandshakeSecrets();
-        if(result.isError)
-            return result.wrapError("when deriving handshake secrets:");
-
-        result = this._encryptContext.deriveTrafficKeys();
-        if(result.isError)
-            return result.wrapError("when deriving handshake secrets:");
+            return result;
+        this._encryptContext.keyExchangeSharedSecret = null;
+        this._encryptContext.keyExchangeSharedSecretBuffer[] = 0;
 
         // Check for and ignore changeCipherSpec
 
@@ -249,11 +248,9 @@ struct TlsSocket(UnderlyingSocketT)
 
         // Finalise encryption state, then we're ready to write!
         
-        result = this._encryptContext.deriveApplicationSecrets();
-        if(result.isError)
-            return result;
-
-        result = this._encryptContext.deriveTrafficKeys();
+        result = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.deriveFinalSecrets(this._encryptContext.transcript),
+        );
         if(result.isError)
             return result;
 
@@ -494,15 +491,20 @@ struct TlsSocket(UnderlyingSocketT)
 
     private Result sendAsCiphertextRecords(bool asClient)(
         TlsPlaintext.ContentType type, 
-        scope const(ubyte)[] bytes
+        scope const(ubyte)[] bytes,
+        bool isForHandshake = false,
     ) @nogc nothrow
     {
         import std.algorithm : min;
-        import juptune.crypto.libsodium : crypto_aead_chacha20poly1305_ietf_abytes;
+        import std.sumtype   : match;
+
+        const aeadTagSize = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.TAG_SIZE
+        );
 
         // Check whether we have enough buffer space left.
         const startCursor = this._recordWriter.cursor;
-        const overhead = TlsCiphertext.HEADER_SIZE + crypto_aead_chacha20poly1305_ietf_abytes() + 1; // + 1 for the content type byte we have to append.
+        const overhead = TlsCiphertext.HEADER_SIZE + aeadTagSize + 1; // + 1 for the content type byte we have to append.
         const bytesPerRecord = this._recordWriter.bytesLeft - overhead;
 
         if(overhead >= this._recordWriter.bytesLeft)
@@ -523,12 +525,13 @@ struct TlsSocket(UnderlyingSocketT)
             auto inPlaceWriter = MemoryWriter(this._recordWriter.buffer[startCursor..$]);
 
             // Encrypted the inner plaintext payload
-            auto result = this._encryptContext.encryptRecord(
-                inPlaceWriter,
-                plaintext,
-                (asClient) ? this._encryptContext.clientIv_sha256 : this._encryptContext.serverIv_sha256,
-                (asClient) ? this._encryptContext.clientKey_sha256 : this._encryptContext.serverKey_sha256,
-                writerIsInPlace: true
+            auto result = this._encryptContext.encryption.match!(
+                (scope ref provider) => provider.encryptRecordInPlace(
+                    inPlaceWriter,
+                    cast(ubyte[])plaintext,
+                    asClient: true,
+                    isForHandshake,
+                )
             );
             if(result.isError)
                 return result.wrapError("when attempting to encrypt plaintext for transport:");
@@ -569,7 +572,8 @@ struct TlsSocket(UnderlyingSocketT)
         auto result = this.fetchAndDecryptSingleCiphertextRecordIntoReadBuffer(
             plain,
             plainReader,
-            allowCompaction
+            allowCompaction,
+            isForHandshake: true
         );
         if(result.isError)
             return result.wrapError("when fetching encrypted handshake messages from socket:");
@@ -714,10 +718,12 @@ struct TlsSocket(UnderlyingSocketT)
         scope out TlsCiphertext.InnerPlaintext record,
         scope out MemoryReader reader,
         bool allowCompaction = false,
+        bool isForHandshake = false,
     ) @nogc nothrow
     {
-        import std.traits : EnumMembers;
-        import juptune.core.ds : String;
+        import std.sumtype      : match;
+        import std.traits       : EnumMembers;
+        import juptune.core.ds  : String;
 
         // Ensure we have enough header bytes.
         if(this._recordReader.bytesLeft < TlsCiphertext.HEADER_SIZE)
@@ -772,11 +778,13 @@ struct TlsSocket(UnderlyingSocketT)
         success = this._recordReader.readBytes(fragmentLength, encryptedRecord);
         assert(success, "bug: success shouldn't be able to be false here?");
 
-        auto result = this._encryptContext.decryptRecordInPlace(
-            encryptedRecord,
-            this._encryptContext.serverIv_sha256,
-            this._encryptContext.serverKey_sha256,
-            record
+        auto result = this._encryptContext.encryption.match!(
+            (scope ref provider) => provider.decryptRecordInPlace(
+                cast(ubyte[])encryptedRecord,
+                asClient: true,
+                isForHandshake,
+                record
+            )
         );
         if(result.isError)
             return result.wrapError("when decrypting ciphertext record:");

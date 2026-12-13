@@ -37,13 +37,7 @@ static immutable ubyte[] TLS_CLIENTHELLO_INITIAL_EXTENSION_RAW = [
         0x00, 0x1D, // NamedGroup.x25519
 ];
 
-version(Juptune_LibSodium)
-{
-    static immutable ubyte[] TLS_SUPPORTED_CIPHER_SUITES_RAW = [
-        0x13, 0x03, // TLS_CHACHA20_POLY1305_SHA256
-    ];
-}
-else static assert(false, "No implementation");
+static immutable ubyte[] TLS_SUPPORTED_CIPHER_SUITES_RAW = TlsHandshake.CipherSuite.TLS_CHACHA20_POLY1305_SHA256.idup;
 
 Result putClientHello(
     scope ref MemoryWriter buffer,
@@ -144,16 +138,7 @@ Result putKeyShareExtension(
 ) @nogc nothrow
 in(state.mustBeIn(State.writeClientHelloExtensions))
 {
-    import juptune.crypto.keyexchange : X25519PrivateKey;
-
-    auto result = X25519PrivateKey.generate(encryption.ourPrivateKey);
-    if(result.isError)
-        return result;
-
-    ubyte[32] x25519PublicKey;
-    result = encryption.ourPrivateKey.getPublicKey(x25519PublicKey[]);
-    if(result.isError)
-        return result;
+    import juptune.crypto2.openssl.wrapper : OpenSslKeyExchange;
 
     return putExtension(buffer, TlsExtension.Type.keyShare, (){
         CanaryLength!(TlsExtension.KeyShareClientHello.clientShares) length;
@@ -161,11 +146,43 @@ in(state.mustBeIn(State.writeClientHelloExtensions))
         if(result.isError)
             return result;
 
-        TlsExtension.KeyShareEntry x25519Entry;
-        x25519Entry.group = TlsExtension.NamedGroup.x25519;
-        x25519Entry.keyExchange = x25519PublicKey[];
-        
-        result = autoEncode!"TlsExtension.KeyShareEntry"(buffer, x25519Entry);
+        // Most favourable option: X25519-ML-KEM-768
+        // result = OpenSslKeyExchange.startWithNewPrivateKeyAsClient(
+        //     OpenSslKeyExchange.Algorithm.x25519MlKem768,
+        //     encryption.keyExchange_x25519_mlkem768,
+        // );
+        // if(result.isError)
+        //     return result;
+
+        // result = encryption.keyExchange_x25519_mlkem768.withOurClientShare(
+        //     (scope clientShare) @trusted @nogc nothrow {
+        //         TlsExtension.KeyShareEntry entry;
+        //         entry.group = TlsExtension.NamedGroup.X25519MLKEM768;
+        //         entry.keyExchange = clientShare;
+                
+        //         return autoEncode!"TlsExtension.KeyShareEntry"(buffer, entry);
+        //     }
+        // );
+        // if(result.isError)
+        //     return result;
+
+        // Least favourable option: X25519
+        result = OpenSslKeyExchange.startWithNewPrivateKeyAsClient(
+            OpenSslKeyExchange.Algorithm.x25519,
+            encryption.keyExchange_x25519,
+        );
+        if(result.isError)
+            return result;
+
+        result = encryption.keyExchange_x25519.withOurClientShare(
+            (scope clientShare) @trusted @nogc nothrow {
+                TlsExtension.KeyShareEntry entry;
+                entry.group = TlsExtension.NamedGroup.x25519;
+                entry.keyExchange = clientShare;
+                
+                return autoEncode!"TlsExtension.KeyShareEntry"(buffer, entry);
+            }
+        );
         if(result.isError)
             return result;
 
@@ -230,7 +247,7 @@ Result readServerHello(
 ) @nogc nothrow
 in(state.mustBeIn(State.readServerHello))
 {
-    import juptune.crypto.keyexchange : X25519PublicKey;
+    import juptune.http.tls.encryption : EncryptionProvider_TLS_CHACHA20_POLY1305_SHA256;
 
     // NOTE: fetchPlaintextHandshakeRecordIntoStaging should have read the entire unencrypted ServerHello into memory,
     //       so if we run out of bytes then that's a peer issue, not a "we haven't read a fragmented record" issue.
@@ -261,17 +278,40 @@ in(state.mustBeIn(State.readServerHello))
                 foundKeyShare = true;
 
                 const data = ext.data.keyShare.getValue!(TlsExtension.KeyShareServerHello).serverShare;
-                if(data.group != TlsExtension.NamedGroup.x25519)
-                    return Result.make(TlsError.alertIllegalParameter, "ServerHello's key_share didn't select for x25519 (Juptune Limitation)"); // @suppress(dscanner.style.long_line)
-
                 encryptContext.namedGroup = data.group;
 
-                auto result = X25519PublicKey.fromCopyingBytes(
-                    data.keyExchange,
-                    encryptContext.theirPublicKey
-                );
-                if(result.isError)
-                    return result;
+                switch(data.group) with(TlsExtension.NamedGroup)
+                {
+                    case x25519:
+                        auto result = encryptContext.keyExchange_x25519.withSecretFromTheirServerShare(
+                            serverShare: data.keyExchange,
+                            callback: (scope const sharedSecret) @safe @nogc nothrow {
+                                encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length] = sharedSecret;
+                                encryptContext.keyExchangeSharedSecret = encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length]; // @suppress(dscanner.style.long_line)
+                                return Result.noError;
+                            }
+                        );
+                        if(result.isError)
+                            return result;
+                        break;
+
+                    case X25519MLKEM768:
+                        auto result = encryptContext.keyExchange_x25519_mlkem768.withSecretFromTheirServerShare(
+                            serverShare: data.keyExchange,
+                            callback: (scope const sharedSecret) @safe @nogc nothrow {
+                                encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length] = sharedSecret;
+                                encryptContext.keyExchangeSharedSecret = encryptContext.keyExchangeSharedSecretBuffer[0..sharedSecret.length]; // @suppress(dscanner.style.long_line)
+                                return Result.noError;
+                            }
+                        );
+                        if(result.isError)
+                            return result;
+                        break;
+
+                    default:
+                        return Result.make(TlsError.alertIllegalParameter, "ServerHello's key_share didn't select for x25519 or X25519MLKEM768"); // @suppress(dscanner.style.long_line)
+                }
+
                 break;
 
             case supportedVersions:
@@ -296,6 +336,13 @@ in(state.mustBeIn(State.readServerHello))
 
     // Setup encryption context
     encryptContext.cipherSuite = hello.cipherSuite;
+    with(TlsHandshake.CipherSuite)
+    {
+        if(encryptContext.cipherSuite == TLS_CHACHA20_POLY1305_SHA256)
+            encryptContext.encryption = EncryptionProvider_TLS_CHACHA20_POLY1305_SHA256(_: true);
+        else        
+            return Result.make(TlsError.alertIllegalParameter, "ServerHello cipher suite is not compatible with our provided list of cipher suites"); // @suppress(dscanner.style.long_line)
+    }
 
     state.mustTransition!(State.readServerHello, State.readEncryptedServerHello);
     return Result.noError;
@@ -561,9 +608,11 @@ Result handleServerHelloCertificateVerify(
 ) @nogc nothrow
 in(state.mustBeIn(State.readEncryptedServerHello))
 {
-    import std.digest.sha : sha256Of;
-    import juptune.crypto.ecdsa : EcdsaGroupName, EcdsaPublicKey, EcdsaSignatureAlgorithm;
-    import juptune.crypto.rsa : RsaPadding, RsaPublicKey, RsaSignatureAlgorithm;
+    import std.sumtype : match;
+
+    import juptune.core.ds                 : String;
+    import juptune.crypto2.openssl.wrapper : OpenSslRsaKey, OpenSslEcKey, OpenSslMessageDigest;
+    import juptune.data                    : MemoryWriter, X509PublicKeyAlgorithm;
 
     TlsHandshake.CertificateVerify verify;
     auto result = autoDecode!"TlsHandshake.CertificateVerify"(reader, verify);
@@ -576,42 +625,49 @@ in(state.mustBeIn(State.readEncryptedServerHello))
     static immutable CONTEXT_STRING = "TLS 1.3, server CertificateVerify";
     static immutable ubyte[1] SEPARATOR = 0;
 
-    Result handleEcdsa(EcdsaGroupName NamedCurve)()
+    ubyte[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length + OpenSslMessageDigest.MAX_HASH_SIZE] rawSignatureBuffer; // @suppress(dscanner.style.long_line)
+    auto rawSignatureWriter = MemoryWriter(rawSignatureBuffer);
+    const couldWriteSignature = rawSignatureWriter.tryBytes(SPACES[])
+                                && rawSignatureWriter.tryBytes(cast(ubyte[])CONTEXT_STRING)
+                                && rawSignatureWriter.tryBytes(SEPARATOR[])
+                                && rawSignatureWriter.tryBytes(transcriptHash);
+    assert(couldWriteSignature, "bug: failed to write raw signature when handling CertificateVerify");
+    const rawSignature = rawSignatureWriter.usedBuffer;
+
+    Result handleEcdsa(OpenSslEcKey.NamedCurve NamedCurve, OpenSslMessageDigest.Algorithm DigestAlg)()
     {
-        // TODO: verify subjectPublicKeyAlgorithm
+        // Ensure that the CertificateVerify algorithm is compatible with the peer cert's key
+        const certHasEcKey = peerCert.subjectPublicKeyAlgorithm.match!(
+            (X509PublicKeyAlgorithm.EcPublicKey _) => true,
+            (_) => false
+        );
+        if(!certHasEcKey)
+            return Result.make(TlsError.verificationFailed, "peer's CertificateVerify specifies an ECDSA algorithm, however the peer's cert does not contain an EC key."); // @suppress(dscanner.style.long_line)
 
-        EcdsaPublicKey pubKey;
-        auto result = EcdsaPublicKey.fromBytes(NamedCurve, peerCert.subjectPublicKey.bytes, pubKey);
-        if(result.isError)
-            return result.wrapError("when reading ECDSA public key:");
-
-        static if(NamedCurve == EcdsaGroupName.secp256r1)
-        {
-            enum HASH_LENGTH = 32;
-            enum ALGORITHM = EcdsaSignatureAlgorithm.sha256;
-            alias Hasher = sha256Of;
-        }
-        else static assert(false, "TODO: handle this particular curve");
-
-        assert(transcriptHash.length == HASH_LENGTH);
-
-        ubyte[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length + HASH_LENGTH] rawSignature;
-        rawSignature[0..SPACES.length] = 0x20;
-        rawSignature[SPACES.length..SPACES.length + CONTEXT_STRING.length] = cast(const(ubyte)[])CONTEXT_STRING[0..$];
-        rawSignature[SPACES.length + CONTEXT_STRING.length] = SEPARATOR[0];
-        rawSignature[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length..$] = transcriptHash[0..$];
-
-        const rawSignatureHash = Hasher(rawSignature);
-
-        bool success;
-        result = pubKey.verifySignature(
-            verify.signature,
-            rawSignatureHash,
-            ALGORITHM,
-            success
+        // Decode the key
+        OpenSslEcKey publicKey;
+        auto result = OpenSslEcKey.fromBigEndianBytes(
+            NamedCurve,
+            peerCert.subjectPublicKey.bytes,
+            privateKeyOrNull: null,
+            publicKey,
         );
         if(result.isError)
-            return result.wrapError("when verifying signature:");
+            return result.wrapError("when decoding peer's EC key:");
+
+        // Load the message digest
+        auto digest = OpenSslMessageDigest.g_byAlgorithm[DigestAlg];
+
+        // Perform verification
+        bool success;
+        result = publicKey.withVerifySignatureContext(
+            digest,
+            callback: (scope ref verifyContext) @safe @nogc nothrow => verifyContext.verifyComputedHash(
+                expectedSignature: verify.signature,
+                gotDataToHash:     rawSignature,
+                isAMatch:          success
+            )
+        );
 
         if(!success)
             return Result.make(TlsError.verificationFailed, "failed to verify ECDSA signature in CertificateVerify");
@@ -619,45 +675,40 @@ in(state.mustBeIn(State.readEncryptedServerHello))
         return Result.noError;
     }
 
-    Result handleRsa(RsaPadding Padding, RsaSignatureAlgorithm SigAlgorithm)()
+    Result handleRsa(OpenSslRsaKey.Padding Padding, OpenSslMessageDigest.Algorithm DigestAlg)()
     {
-        // TODO: verify subjectPublicKeyAlgorithm
-
-        RsaPublicKey pubKey;
-        auto result = RsaPublicKey.fromAsn1RsaPublicKeyBytes(peerCert.subjectPublicKey.bytes, pubKey);
-        if(result.isError)
-            return result.wrapError("when reading RSA public key:");
-
-        static if(SigAlgorithm == RsaSignatureAlgorithm.sha256)
-        {
-            enum HASH_LENGTH = 32;
-            alias Hasher = sha256Of;
-        }
-        else static assert(false, "TODO: handle this particular curve");
-
-        assert(transcriptHash.length == HASH_LENGTH);
-
-        ubyte[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length + HASH_LENGTH] rawSignature;
-        rawSignature[0..SPACES.length] = 0x20;
-        rawSignature[SPACES.length..SPACES.length + CONTEXT_STRING.length] = cast(const(ubyte)[])CONTEXT_STRING[0..$];
-        rawSignature[SPACES.length + CONTEXT_STRING.length] = SEPARATOR[0];
-        rawSignature[SPACES.length + CONTEXT_STRING.length + SEPARATOR.length..$] = transcriptHash[0..$];
-
-        const rawSignatureHash = Hasher(rawSignature);
-
-        bool success;
-        result = pubKey.verifySignature(
-            verify.signature,
-            rawSignatureHash,
-            Padding,
-            SigAlgorithm,
-            success
+        // NOTE: `rsa_pss_pss_*` expects the key to be `X509PublicKeyAlgorithm.RsaSsaPss` - which would require a dedicated function to support it as it requires a different way of being loaded!
+        // NOTE: `rsa_pss_rsae_*` and `rsa_pkcs1_*` expects the key to be `X509PublicKeyAlgorithm.RsaEncryption` - so only those two groups can be used with this function.
+        const certHasRsaKey = peerCert.subjectPublicKeyAlgorithm.match!(
+            (X509PublicKeyAlgorithm.RsaEncryption _) => true,
+            (_) => false
         );
+        if(!certHasRsaKey)
+            return Result.make(TlsError.verificationFailed, "peer's CertificateVerify specifies an RSA algorithm, however the peer's cert does not contain an RSA key (encoded via rsaEncryption)."); // @suppress(dscanner.style.long_line)
+
+        // Decode the key
+        OpenSslRsaKey publicKey;
+        auto result = OpenSslRsaKey.fromAsn1RsaPublicKeyBytes(peerCert.subjectPublicKey.bytes, publicKey);
         if(result.isError)
-            return result.wrapError("when verifying signature:");
+            return result.wrapError("when decoding peer's RSA (rsaEncryption) key:");
+
+        // Load the message digest
+        auto digest = OpenSslMessageDigest.g_byAlgorithm[DigestAlg];
+
+        // Perform verification
+        bool success;
+        result = publicKey.withVerifySignatureContext(
+            digest,
+            Padding,
+            callback: (scope ref verifyContext) @safe @nogc nothrow => verifyContext.verifyComputedHash(
+                expectedSignature: verify.signature,
+                gotDataToHash:     rawSignature,
+                isAMatch:          success
+            )
+        );
 
         if(!success)
-            return Result.make(TlsError.verificationFailed, "failed to verify ECDSA signature in CertificateVerify");
+            return Result.make(TlsError.verificationFailed, "failed to verify RSA signature in CertificateVerify");
 
         return Result.noError;
     }
@@ -665,10 +716,25 @@ in(state.mustBeIn(State.readEncryptedServerHello))
     switch(verify.algorithm) with(TlsHandshake.SignatureScheme)
     {
         case ecdsa_secp256r1_sha256:
-            return handleEcdsa!(EcdsaGroupName.secp256r1).wrapError("for ecdsa_secp256r1_sha256:");
+            return handleEcdsa!(OpenSslEcKey.NamedCurve.secp256r1, OpenSslMessageDigest.Algorithm.sha256).wrapError("for ecdsa_secp256r1_sha256:"); // @suppress(dscanner.style.long_line)
+        case ecdsa_secp384r1_sha384:
+            return handleEcdsa!(OpenSslEcKey.NamedCurve.secp384r1, OpenSslMessageDigest.Algorithm.sha384).wrapError("for ecdsa_secp384r1_sha384:"); // @suppress(dscanner.style.long_line)
+        case ecdsa_secp521r1_sha512:
+            return handleEcdsa!(OpenSslEcKey.NamedCurve.secp521r1, OpenSslMessageDigest.Algorithm.sha512).wrapError("for ecdsa_secp521r1_sha512:"); // @suppress(dscanner.style.long_line)
+
+        case rsa_pkcs1_sha256:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1, OpenSslMessageDigest.Algorithm.sha256).wrapError("for rsa_pkcs1_sha256:"); // @suppress(dscanner.style.long_line)
+        case rsa_pkcs1_sha384:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1, OpenSslMessageDigest.Algorithm.sha384).wrapError("for rsa_pkcs1_sha384:"); // @suppress(dscanner.style.long_line)
+        case rsa_pkcs1_sha512:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1, OpenSslMessageDigest.Algorithm.sha512).wrapError("for rsa_pkcs1_sha512:"); // @suppress(dscanner.style.long_line)
 
         case rsa_pss_rsae_sha256:
-            return handleRsa!(RsaPadding.pkcs1Pss, RsaSignatureAlgorithm.sha256).wrapError("for rsa_pss_rsae_sha256");
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1Pss, OpenSslMessageDigest.Algorithm.sha256).wrapError("for rsa_pss_rsae_sha256:"); // @suppress(dscanner.style.long_line)
+        case rsa_pss_rsae_sha384:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1Pss, OpenSslMessageDigest.Algorithm.sha384).wrapError("for rsa_pss_rsae_sha384:"); // @suppress(dscanner.style.long_line)
+        case rsa_pss_rsae_sha512:
+            return handleRsa!(OpenSslRsaKey.Padding.pkcs1Pss, OpenSslMessageDigest.Algorithm.sha512).wrapError("for rsa_pss_rsae_sha512:"); // @suppress(dscanner.style.long_line)
 
         default:
             return Result.make(TlsError.unsupportedAlgorithm, "server selected for an unsupported algorithm");
@@ -684,23 +750,18 @@ Result handleServerHelloFinished(
 ) @nogc nothrow
 in(state.mustBeIn(State.readEncryptedServerHello))
 {
-    import std.digest.hmac : HMAC;
-    import std.digest.sha : SHA256;
+    import std.sumtype : match;
 
-    auto transcriptCopy = encryption.transcript;
-    const transcriptHash = transcriptCopy.finish();
+    ubyte[64] hashBuffer;
+    ubyte[] gotHash;
 
-    const expectedHash = reader.buffer;
-
-    ubyte[32] finishedKey;
-    auto result = encryption.hkdfExpandLabel(finishedKey, "finished", null, encryption.serverTrafficSecret_sha256); // @suppress(dscanner.style.long_line)
+    auto result = encryption.encryption.match!(
+        (scope ref provider) => provider.createFinishedSignature(encryption.transcript, hashBuffer, gotHash, forClient: false) // @suppress(dscanner.style.long_line)
+    );
     if(result.isError)
         return result;
 
-    auto h = HMAC!SHA256(finishedKey);
-    h.put(transcriptHash);
-    const gotHash = h.finish();
-
+    const expectedHash = reader.buffer;
     if(expectedHash != gotHash)
         return Result.make(TlsError.alertDecryptError, "HMAC mismatch when processing ServerHello's Finished");
 
@@ -715,33 +776,30 @@ static immutable ubyte[] CHANGE_CIPHER_SPEC = [0x14, 0x03, 0x03, 0x00, 0x01, 0x0
 Result writeClientFinished(
     scope ref TlsStateMachine state,
     scope ref EncryptionContext encryption,
-    scope Result delegate(TlsPlaintext.ContentType type, scope const(ubyte)[] bytes) @nogc nothrow sendAsCiphertextRecords, // @suppress(dscanner.style.long_line)
+    scope Result delegate(TlsPlaintext.ContentType type, scope const(ubyte)[] bytes, bool isForHandshake) @nogc nothrow sendAsCiphertextRecords, // @suppress(dscanner.style.long_line)
 ) @nogc nothrow
 in(state.mustBeIn(State.writeClientChangeCipherSpec))
 {
-    import std.digest.hmac : HMAC;
-    import std.digest.sha : SHA256;
+    import std.sumtype : match;
 
-    auto transcriptCopy = encryption.transcript;
-    const transcriptHash = transcriptCopy.finish();
+    ubyte[64] hashBuffer;
+    ubyte[] gotHash;
 
-    ubyte[32] finishedKey;
-    auto result = encryption.hkdfExpandLabel(finishedKey, "finished", null, encryption.clientTrafficSecret_sha256); // @suppress(dscanner.style.long_line)
+    auto result = encryption.encryption.match!(
+        (scope ref provider) => provider.createFinishedSignature(encryption.transcript, hashBuffer, gotHash, forClient: true) // @suppress(dscanner.style.long_line)
+    );
     if(result.isError)
         return result;
 
-    auto h = HMAC!SHA256(finishedKey);
-    h.put(transcriptHash);
-    const gotHash = h.finish();
-
-    ubyte[TlsHandshake.HEADER_SIZE + typeof(gotHash).length] payload;
-    payload[$-gotHash.length..$] = gotHash;
+    ubyte[TlsHandshake.HEADER_SIZE + typeof(hashBuffer).length] payload;
     payload[0] = cast(ubyte)TlsHandshake.Type.finished;
+    foreach(i, b; gotHash) // (Running into what I think is a compiler codegen bug if I do it the slicey way)
+        payload[4 + i] = b;
     
     auto lengthWriter = MemoryWriter(payload[1..4]);
-    const success = lengthWriter.putU24BE(gotHash.length);
+    const success = lengthWriter.putU24BE(cast(uint)gotHash.length);
     assert(success);
 
     state.mustTransition!(State.writeClientChangeCipherSpec, State.applicationData);
-    return sendAsCiphertextRecords(TlsPlaintext.ContentType.handshake, payload);
+    return sendAsCiphertextRecords(TlsPlaintext.ContentType.handshake, payload[0..4 + gotHash.length], true);
 }

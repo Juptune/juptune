@@ -89,34 +89,3 @@ local_resource(
     resource_deps=refresh_resources,
     labels=['development'],
 )
-
-#### Manual Actions ####
-
-local_resource(
-    '[DevOps]',
-    cmd='echo "Please use the buttons provided to perform different operations."',
-    labels=['zzz_manual'],
-)
-cmd_button(
-    'devops:gen-libsodium-di',
-    resource='[DevOps]',
-    text='Generate libsodium .di file',
-    argv=['bash', 'devops/scripts/gen-libsodium-di.bash']
-)
-cmd_button(
-    'devops:test-github-action',
-    resource='[DevOps]',
-    text='Test GitHub Action',
-    argv=[
-        'bash',
-        '-c',
-        'act -W $WORKFLOW_FILE --artifact-server-path /tmp/ --detect-event; echo "Exit code: $?"'
-    ],
-    inputs=[
-        choice_input(
-            'WORKFLOW_FILE',
-            'Workflow file',
-            choices=listdir('.github/workflows/')
-        )
-    ]
-)

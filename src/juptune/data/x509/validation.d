@@ -97,7 +97,7 @@ Result x509ValidatePath(
             // If the basic constraints extension is not present in a version 3 certificate [...] then the certified public key MUST NOT be used to verify certificate signatures
             return Result.make(
                 X509ValidationError.certificateIsNotCa,
-                "Parent certificate is not a CA certificate - it cannot be used for verifying signatures",
+                "Parent certificate is version 3 but lacks the basicConstraints extension - it is invalid",
                 String("Child certificate was certPath[", i, "]")
             );
         }
@@ -283,14 +283,12 @@ Result x509VerifySignature(
 ) @nogc nothrow
 {
     import std.digest.sha : sha1Of, sha224Of, sha256Of, sha384Of, sha512Of;
-    import std.sumtype : match;
+    import std.sumtype    : match;
 
-    import juptune.core.ds : String;
-    import juptune.crypto.rsa : RsaPublicKey, RsaPadding, RsaSignatureAlgorithm;
-    import juptune.crypto.ecdsa : EcdsaPublicKey, EcdsaGroupName, EcdsaSignatureAlgorithm;
+    import juptune.core.ds                  : String;
     import juptune.asn1.decode.bcd.encoding : asn1DecodeComponentHeader, Asn1ComponentHeader, Asn1Ruleset;
-    import juptune.data.buffer : MemoryReader;
-    import juptune.data.x509.asn1convert : X509SignatureAlgorithm, X509PublicKeyAlgorithm;
+    import juptune.data.buffer              : MemoryReader;
+    import juptune.data.x509.asn1convert    : X509SignatureAlgorithm, X509PublicKeyAlgorithm;
     
     import juptune.asn1.generated.raw.PKIX1Algorithms88_1_3_6_1_5_5_7_0_17
         :
@@ -299,150 +297,74 @@ Result x509VerifySignature(
     
     Result handleRsa()
     {
+        import juptune.crypto2.openssl.wrapper : OpenSslRsaKey, OpenSslMessageDigest;
+
         // Decode the trust anchor's public key
-        RsaPublicKey publicKey;
-        auto result = RsaPublicKey.fromAsn1RsaPublicKeyBytes(trustAnchorKey.bytes, publicKey);
+        OpenSslRsaKey publicKey;
+        auto result = OpenSslRsaKey.fromAsn1RsaPublicKeyBytes(trustAnchorKey.bytes, publicKey);
         if(result.isError)
             return result.wrapError("when decoding RSA trust anchor public key:");
 
-        // Perform hash + set hash parameters
-        union Hash
-        {
-            ubyte[20] sha1;
-            ubyte[28] sha224;
-            ubyte[32] sha256;
-            ubyte[48] sha384;
-            ubyte[64] sha512;
-        }
-
-        Hash hashBuffer;
-        const(ubyte)[] subjectHash;
-        RsaSignatureAlgorithm sigAlgorithm;
+        // Get the correct Message Digest (we use metaprogramming to automatically support any supported RSA algorithm)
+        OpenSslMessageDigest sigAlgorithm;
         
-        result = subjectSignatureAlgorithm.match!(
-            (X509SignatureAlgorithm.Sha1WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha1;
-                hashBuffer.sha1 = sha1Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha1[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha244WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha224;
-                hashBuffer.sha224 = sha224Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha224[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha256WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha256;
-                hashBuffer.sha256 = sha256Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha256[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha384WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha384;
-                hashBuffer.sha384 = sha384Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha384[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.Sha512WithRsaEncryption _){
-                sigAlgorithm = RsaSignatureAlgorithm.sha512;
-                hashBuffer.sha512 = sha512Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha512[];
-                return Result.noError;
-            },
-            (_) => Result.make(
-                X509ValidationError.keyAndSignatureAlgorithmMismatch,
-                "Trust anchor key is RSA while subject's signature algorithm does not use RSA",
-                String("subject signature algorithm was of type: ", typeof(_).stringof)
-            ),
-        );
+        result = X509SignatureAlgorithm.enforceRsaAlgorithm(sum: subjectSignatureAlgorithm, digest: sigAlgorithm);
         if(result.isError)
-            return result;
+            return result.wrapError("when using a trust anchor RSA key against a subject's signature:");
 
-        return publicKey.verifySignature(
-            subjectSignature.bytes, 
-            subjectHash, 
-            RsaPadding.pkcs1, 
-            sigAlgorithm, 
-            couldVerify
+        // Hash the raw DER bytes using the selected digest (done by verifyComputedHash), and check that it matches
+        // the signature via the public key (also done by verifyComputedHash)
+        return publicKey.withVerifySignatureContext(
+            digest: sigAlgorithm,
+            padMode: OpenSslRsaKey.Padding.pkcs1,
+            callback: (scope ref verifyContext) @safe @nogc nothrow => verifyContext.verifyComputedHash(
+                expectedSignature: subjectSignature.bytes,
+                gotDataToHash:     subjectTbsRawDer,
+                isAMatch:          couldVerify
+            )
         );
     }
 
     Result handleEcdsa(EcpkParameters params)
     {
-        import juptune.data.x509.asn1convert : x509HandleNamedCurveIdentifierRfc5480;
+        import juptune.crypto2.openssl.wrapper : OpenSslEcKey, OpenSslMessageDigest;
+        import juptune.data.x509.asn1convert   : x509HandleNamedCurveIdentifierRfc5480;
 
         if(!params.isNamedCurve)
-            return Result.make(X509ValidationError.certificateIsInvalid, "for ECDSA trust anchor public key, EcpkParamaters may only be the namedCurve option - all other options are forbidden for PKIX purposes under RFC 5480"); // @suppress(dscanner.style.long_line)
-
-        EcdsaGroupName namedCurve;
-        auto result = x509HandleNamedCurveIdentifierRfc5480(params.getNamedCurve(), namedCurve);
-        if(result.isError)
-            return result.wrapError("when handling ECDSA trust anchor public key:");
+            return Result.make(X509ValidationError.certificateIsInvalid, "for EC trust anchor public key, EcpkParamaters may only be the namedCurve option - all other options are forbidden for PKIX purposes under RFC 5480"); // @suppress(dscanner.style.long_line)
 
         // Decode the trust anchor's public key
-        EcdsaPublicKey publicKey;
-        result = EcdsaPublicKey.fromBytes(
-            namedCurve,
+        OpenSslEcKey.NamedCurve namedCurve;
+        auto result = x509HandleNamedCurveIdentifierRfc5480(params.getNamedCurve(), namedCurve);
+        if(result.isError)
+            return result.wrapError("when handling EC trust anchor public key:");
+
+        OpenSslEcKey publicKey;
+        result = OpenSslEcKey.fromBigEndianBytes(
+            namedCurve, 
             trustAnchorKey.bytes, 
+            privateKeyOrNull: null, 
             publicKey
         );
         if(result.isError)
-            return result.wrapError("when decoding ECDSA trust anchor public key:");
+            return result.wrapError("when decoding EC trust anchor public key:");
 
-        // Perform hash + set hash parameters
-        union Hash
-        {
-            ubyte[20] sha1;
-            ubyte[28] sha224;
-            ubyte[32] sha256;
-            ubyte[48] sha384;
-            ubyte[64] sha512;
-        }
-
-        Hash hashBuffer;
-        const(ubyte)[] subjectHash;
-        EcdsaSignatureAlgorithm sigAlgorithm;
+        // Get the correct Message Digest (we use metaprogramming to automatically support any supported ECDSA algorithm)
+        OpenSslMessageDigest sigAlgorithm;
         
-        result = subjectSignatureAlgorithm.match!(
-            (X509SignatureAlgorithm.EcdsaWithSha1 _){
-                return Result.make(X509ValidationError.unknownSignatureAlgorithm, "EcdsaWithSha1 is not supported");
-            },
-            (X509SignatureAlgorithm.EcdsaWith244 _){
-                return Result.make(X509ValidationError.unknownSignatureAlgorithm, "EcdsaWith244 is not supported");
-            },
-            (X509SignatureAlgorithm.EcdsaWith256 _){
-                sigAlgorithm = EcdsaSignatureAlgorithm.sha256;
-                hashBuffer.sha256 = sha256Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha256[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.EcdsaWith384 _){
-                sigAlgorithm = EcdsaSignatureAlgorithm.sha384;
-                hashBuffer.sha384 = sha384Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha384[];
-                return Result.noError;
-            },
-            (X509SignatureAlgorithm.EcdsaWith512 _){
-                sigAlgorithm = EcdsaSignatureAlgorithm.sha512;
-                hashBuffer.sha512 = sha512Of(subjectTbsRawDer);
-                subjectHash = hashBuffer.sha512[];
-                return Result.noError;
-            },
-            (_) => Result.make(
-                X509ValidationError.keyAndSignatureAlgorithmMismatch,
-                "Trust anchor key is ECDSA while subject's signature algorithm does not use ECDSA",
-                String("subject signature algorithm was of type: ", typeof(_).stringof)
-            ),
-        );
+        result = X509SignatureAlgorithm.enforceEcdsaAlgorithm(sum: subjectSignatureAlgorithm, digest: sigAlgorithm);
         if(result.isError)
-            return result;
+            return result.wrapError("when using a trust anchor ECDSA key against a subject's signature:");
 
-        return publicKey.verifySignature(
-            subjectSignature.bytes, 
-            subjectHash, 
-            sigAlgorithm, 
-            couldVerify
+        // Hash the raw DER bytes using the selected digest (done by verifyComputedHash), and check that it matches
+        // the signature via the public key (also done by verifyComputedHash)
+        return publicKey.withVerifySignatureContext(
+            digest: sigAlgorithm,
+            callback: (scope ref verifyContext) @safe @nogc nothrow => verifyContext.verifyComputedHash(
+                expectedSignature: subjectSignature.bytes,
+                gotDataToHash:     subjectTbsRawDer,
+                isAMatch:          couldVerify
+            )
         );
     }
 

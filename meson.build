@@ -8,9 +8,6 @@ project(
     meson_version: '>=1.1'
 )
 
-# Meson has crappy bugs for its basic functionality that will take 200 years to be addressed:
-# https://github.com/mesonbuild/meson/issues/11999
-
 #### Dependencies ####
 
 juptune_d_versions = []
@@ -23,12 +20,13 @@ else
     error('No cryptography library found.')
 endif
 
-openssl_dep = dependency('openssl', version: '>=3.5.0') # libsodium doesn't support everything unfortunately (e.g. RSA)
-if openssl_dep.found() # Currently not optional, but just in case in the future.
-    message('Found OpenSSL, enabling Juptune_OpenSSL.')
-    juptune_d_versions += ['Juptune_OpenSSL']
+openssl_dep = dependency('openssl', version: '>=3.5.0')
+if openssl_dep.version().startswith('3')
+    juptune_d_versions += ['Juptune_OpenSSL', 'Juptune_OpenSSL_3']
+elif openssl_dep.version().startswith('4')
+    juptune_d_versions += ['Juptune_OpenSSL', 'Juptune_OpenSSL_4']
 else
-    error('No secondary cryptography library found.')
+    error('OpenSSL is too new (version 5 or higher)')
 endif
 
 #### Options ####
@@ -107,6 +105,27 @@ crypto_srcs = files(
     './src/juptune/crypto/package.d',
     './src/juptune/crypto/rng.d',
     './src/juptune/crypto/rsa.d',
+
+    './src/juptune/crypto2/openssl/binding/bn.d',
+    './src/juptune/crypto2/openssl/binding/err.d',
+    './src/juptune/crypto2/openssl/binding/evp.d',
+    './src/juptune/crypto2/openssl/binding/package.d',
+    './src/juptune/crypto2/openssl/binding/params.d',
+    './src/juptune/crypto2/openssl/binding/rand.d',
+    './src/juptune/crypto2/openssl/binding/rsa.d',
+
+    './src/juptune/crypto2/openssl/wrapper/bignum.d',
+    './src/juptune/crypto2/openssl/wrapper/cipher.d',
+    './src/juptune/crypto2/openssl/wrapper/digest.d',
+    './src/juptune/crypto2/openssl/wrapper/helpers.d',
+    './src/juptune/crypto2/openssl/wrapper/kdf.d',
+    './src/juptune/crypto2/openssl/wrapper/keyexchange.d',
+    './src/juptune/crypto2/openssl/wrapper/package.d',
+    './src/juptune/crypto2/openssl/wrapper/parambuilder.d',
+    './src/juptune/crypto2/openssl/wrapper/pkey.d',
+
+    './src/juptune/crypto2/package.d',
+    './src/juptune/crypto2/rng.d',
 )
 
 data_srcs = files(
@@ -164,6 +183,7 @@ http_srcs = files(
     './src/juptune/http/tls/common.d',
     './src/juptune/http/tls/decode.d',
     './src/juptune/http/tls/encode.d',
+    './src/juptune/http/tls/encryption.d',
     './src/juptune/http/tls/models.d',
     './src/juptune/http/tls/package.d',
     './src/juptune/http/tls/server_messages.d',
