@@ -12,7 +12,7 @@
  *  The contents of this file originated from "bn.h" from the original OpenSSH source code, however it's been hand-translated from C to D.
  */
 
-module juptune.crypto.openssl.bn;
+module juptune.crypto.openssl.binding.bn;
 
 extern(C) @nogc nothrow:
         
