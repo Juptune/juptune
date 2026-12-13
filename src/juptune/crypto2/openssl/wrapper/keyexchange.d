@@ -9,14 +9,27 @@ module juptune.crypto2.openssl.wrapper.keyexchange;
 import juptune.core.util                       : Result;
 import juptune.crypto2.openssl.wrapper.helpers : opensslErrorToResult;
 
+/++
+ + A high-level wrapper around OpenSSL's various key exchange functions.
+ +
+ + This wrapper transparently supports "normal" key exchange algorithms like x25519, but also
+ + "encapsulated" algorithms like x25519-ml-kem-768.
+ +
+ + Notes:
+ +  This is a RAII wrapper that will automatically free its underlying resources.
+ + ++/
 struct OpenSslKeyExchange
 {
     import juptune.core.ds                 : Array;
     import juptune.crypto2.openssl.binding : EVP_PKEY;
 
+    /// (see `withOurClientShare`)
     enum MAX_CLIENT_SHARE_SIZE_FOR_STACK = 32;
-    enum MAX_SHARED_SECRET_SIZE          = 64;
 
+    /// The max size (in bytes) of any shared secret that can be produced by `withSecretFromTheirServerShare`
+    enum MAX_SHARED_SECRET_SIZE = 64;
+
+    /// An enum of all supported algorithms.
     enum Algorithm : string
     {
         FAILSAFE        = "____",
@@ -62,6 +75,17 @@ struct OpenSslKeyExchange
         }
     }
 
+    /++
+     + Configures an `OpenSslKeyExchange` to be the "client side" half of the exchange, and starts off
+     + by generating a fresh keypair (private key + public key) for it to use.
+     +
+     + Params:
+     +  algorithm = The algorithm to configure the key exchange to use.
+     +  output    = The resulting key exchange.
+     +
+     + Throws:
+     +  `OpenSslError.error` if OpenSSL returns an error.
+     + ++/
     static Result startWithNewPrivateKeyAsClient(
         Algorithm              algorithm,
         out OpenSslKeyExchange output,
@@ -92,6 +116,28 @@ struct OpenSslKeyExchange
         return Result.noError;
     }
 
+    /++
+     + Generates the client share part of the key exchange, and passes to a user-provided callback, e.g.
+     + so the user can send their side of the key exchange over a socket.
+     +
+     + Notes:
+     +  It's safe to call this function multiple times. The client share is actually cached internally.
+     +
+     +  The `clientShareBytes` parameter of the `callback` may be a stack allocated buffer if the selected
+     +  algorithm's `clientShareSizeInBytes` is <= `MAX_CLIENT_SHARE_SIZE_FOR_STACK`, so beware. Otherwise it's heap allocated.
+     +
+     +  The length of `clientShareBytes` is guarenteed to be `clientShareSizeInBytes`.
+     +
+     + Params:
+     +  callback = The callback to call once the client share has been generated.
+     +
+     + Throws:
+     +  Asserts that the current `OpenSslKeyExchange` is configured as the "client side" half of the exchange.
+     +
+     +  Anything that `callback` can throw.
+     +
+     +  `OpenSslError.error` if OpenSSL returns an error.
+     + ++/
     Result withOurClientShare(
         scope Result delegate(scope const(ubyte)[] clientShareBytes) @safe @nogc nothrow callback,
     ) @trusted @nogc nothrow
@@ -132,7 +178,28 @@ struct OpenSslKeyExchange
 
         return callback(this._clientShareSelectedBuffer);
     }
-
+    /++
+     + Extracts/derives the shared secret from the server side's server share, and passes the shared secret into
+     + the user-provided callback.
+     +
+     + Notes:
+     +  This function can only be called once.
+     +
+     +  The shared secret's length will be AT MOST `MAX_SHARED_SECRET_SIZE`.
+     +
+     +  The length of `sharedSecret` passed to the `callback` is guarenteed to be `sharedSecretSizeInBytes`.
+     +
+     + Params:
+     +  serverShare = The server side's server share. Must be `serverShareSizeInBytes` long.
+     +  callback    = The callback to call once the shared secret has been extracted/derived.
+     +
+     + Throws:
+     +  Asserts that the current `OpenSslKeyExchange` is configured as the "client side" half of the exchange.
+     +
+     +  Anything that `callback` can throw.
+     +
+     +  `OpenSslError.error` if OpenSSL returns an error.
+     + ++/
     Result withSecretFromTheirServerShare(
         scope const(ubyte)[] serverShare,
         scope Result delegate(scope const(ubyte)[] sharedSecret) @trusted @nogc nothrow callback,
@@ -190,6 +257,7 @@ struct OpenSslKeyExchange
         }
     }
 
+    /// Returns: The size of the client share for the selected algorithm.
     size_t clientShareSizeInBytes() @safe @nogc nothrow pure const
     {
         final switch(this._algorithm) with(Algorithm)
@@ -201,6 +269,7 @@ struct OpenSslKeyExchange
         }
     }
 
+    /// Returns: The size of the server share for the selected algorithm.
     size_t serverShareSizeInBytes() @safe @nogc nothrow pure const
     {
         final switch(this._algorithm) with(Algorithm)
@@ -212,6 +281,7 @@ struct OpenSslKeyExchange
         }
     }
 
+    /// Returns: The size of the shared secret for the selected algorithm.
     size_t sharedSecretSizeInBytes() @safe @nogc nothrow pure const
     {
         final switch(this._algorithm) with(Algorithm)
