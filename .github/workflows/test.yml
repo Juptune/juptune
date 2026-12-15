@@ -19,7 +19,6 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: user
           POSTGRES_PASSWORD: postgres
         options: >-
           --health-cmd pg_isready
@@ -27,7 +26,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
         ports:
-          - 10000:5432
+          - 5432:5432
     steps:
       - uses: actions/checkout@v4
       
@@ -37,14 +36,19 @@ jobs:
           meson-setup-args: >-
             -Ddefault_library=static
 
-      - name: Build
-        run: meson compile -C build
-
       - name: Unittests
-        run: meson test -C build --suite unittest juptune-unittest
+        run: meson test -C build --suite unittest juptune-unittest || (cat build/meson-logs/testlog.txt && exit 1)
 
       - name: Integration tests
-        run: meson test -C build --suite integration
+        env:
+          JUPTUNE_POSTGRES_HOST: postgres
+          JUPTUNE_POSTGRES_PORT: 5432
+          JUPTUNE_POSTGRES_USER: postgres
+          JUPTUNE_POSTGRES_PASSWORD: postgres
+        run: meson test -C build --suite integration || (cat build/meson-logs/testlog.txt && exit 1)
+
+      - name: Build
+        run: meson compile -C build
 
       - name: Test Install can be used, and generates a working executable
         run: |
