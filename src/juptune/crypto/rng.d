@@ -130,21 +130,20 @@ private enum UniformMaxOf(IntT) = (is(IntT == ulong)) ? ulong.max - 1 : IntT.max
  +  I'm not in any way formally educated in cryptography, and I'm mathematically challenged at the best of times.
  +
  +  Due to an implementation limitation `ulong.max` cannot be used as the upper value - use `ulong.max - 1` instead.
- +  I _think_ this effectively means that the max amount of entropy is 63-bits, since the LSB will always be 0 when generating ulongs.
  +
  +  Due to it completely messing my head over only unsigned number types are supported for now.
  +
  + Params:
- +  upper           = The upper bound of the value to generate, inclusive.
  +  usePrivateSeed  = If true, a seed that should only be used for "private" values is used. 
  +                    If false, a seed that should only be used for "public" values is used.
+ +  upper           = The upper bound of the value to generate, inclusive.
  +
  + Returns:
  +  A randomly generated number.
  + ++/
 IntT cryptoUniform(IntT)(
+    bool usePrivateSeed = false,
     IntT upper = UniformMaxOf!IntT, 
-    bool usePrivateSeed = false
 ) @trusted @nogc nothrow
 if(__traits(isUnsigned, IntT))
 in(upper > IntT.min, "bug: upper must be > IntT.min")
@@ -169,8 +168,8 @@ in(!is(IntT == ulong) || upper < ulong.max, "limitation: upper cannot be ulong.m
 ///
 unittest
 {
-    cryptoUniform!ubyte();
-    cryptoUniform!ushort();
-    cryptoUniform!uint();
-    cryptoUniform!ulong();
+    cryptoUniform!ubyte(usePrivateSeed: false);
+    cryptoUniform!ushort(usePrivateSeed: true);
+    cryptoUniform!uint(usePrivateSeed: false);
+    cryptoUniform!ulong(usePrivateSeed: true);
 }
