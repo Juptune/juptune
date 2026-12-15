@@ -24,7 +24,10 @@ jobs:
             -Dbuild-examples=false
 
       - name: Compile all files
-        run: meson compile -C build
+        run: |
+          meson compile -C build
+          strip ./build/tools/dasn1/dasn1
+          strip ./build/tools/dx509/dx509
 
       - uses: actions/upload-artifact@v4
         with:
