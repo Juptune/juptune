@@ -1,13 +1,33 @@
-name: Unittests
+name: Tests
 
 on:
-  pull_request: 
+  pull_request:
+    branches:
+      - master
   push:
+    branches:
+      - master
+
+permissions:
+  contents: read
 
 jobs:
   linux_test:
     name: Build and Test (Linux)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 10000:5432
     steps:
       - uses: actions/checkout@v4
       
@@ -20,8 +40,11 @@ jobs:
       - name: Build
         run: meson compile -C build
 
-      - name: Test
-        run: meson test -C build
+      - name: Unittests
+        run: meson test -C build --suite unittest juptune-unittest
+
+      - name: Integration tests
+        run: meson test -C build --suite integration
 
       - name: Test Install can be used, and generates a working executable
         run: |

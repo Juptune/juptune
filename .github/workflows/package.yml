@@ -4,6 +4,9 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
   release_artifacts:
     name: Release Artifacts (Linux)
@@ -16,6 +19,9 @@ jobs:
         with:
           meson-setup-args: >-
             -Ddefault_library=static
+            -Dbuild-unittests=false
+            -Dbuild-integration-tests=false
+            -Dbuild-examples=false
 
       - name: Compile all files
         run: meson compile -C build

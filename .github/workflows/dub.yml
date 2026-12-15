@@ -1,8 +1,15 @@
 name: Dub
 
 on:
-  pull_request: 
+  pull_request:
+    branches:
+      - master
   push:
+    branches:
+      - master
+
+permissions:
+  contents: read
 
 jobs:
   linux_test:
@@ -12,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       
       - name: Install Dlang
-        uses: dlang-community/setup-dlang@v1
+        uses: dlang-community/setup-dlang@v2
         with:
           compiler: ldc-latest
 
@@ -23,7 +30,8 @@ jobs:
         run: dub build
 
       - name: Dub run example
+        continue-on-error: true # Since it reaches out to the internet it's not worth expecting it to always work.
         run: |
           cd examples/basic-dub-project
           dub build
-          dub run || false # Since it reaches out to the internet it's not worth expecting it to always work.
+          dub run
