@@ -41,11 +41,11 @@ jobs:
 
       - name: Integration tests
         env:
-          JUPTUNE_POSTGRES_HOST: postgres
+          JUPTUNE_POSTGRES_HOST: localhost
           JUPTUNE_POSTGRES_PORT: 5432
           JUPTUNE_POSTGRES_USER: postgres
           JUPTUNE_POSTGRES_PASSWORD: postgres
-        run: meson test -C build --suite integration || (cat build/meson-logs/testlog.txt && exit 1)
+        run: meson test -C build -j 4 --suite integration || (cat build/meson-logs/testlog.txt && exit 1)
 
       - name: Build
         run: meson compile -C build
