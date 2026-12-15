@@ -3,7 +3,6 @@ description: Runs 'meson dist' as well as uploading the rendered devops files.
 runs:
   using: composite
   steps:
-      # This is largely to render the template files
       - name: Build
         shell: sh
         run: meson compile -C build

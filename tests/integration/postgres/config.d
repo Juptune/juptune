@@ -8,13 +8,34 @@ import juptune.event : IpAddress;
 import juptune.postgres.protocol : PostgresProtocol, PostgresConnectInfo, PostgresTlsMode, PostgresProtocolConfig;
 import juptune.postgres.client : PostgresClient;
 
-static immutable POSTGRES_USER = "user";
-static immutable POSTGRES_PASSWORD = "password";
-static IpAddress POSTGRES_HOST;
+__gshared POSTGRES_USER = "user";
+__gshared POSTGRES_PASSWORD = "password";
+__gshared IpAddress POSTGRES_HOST;
 
-static this()
+shared static this()
 {
-    POSTGRES_HOST = IpAddress.mustParse("127.0.0.1", 10_000);
+    import std.conv    : to;
+    import std.process : environment;
+
+    import juptune.event : EventLoop, EventLoopConfig;
+
+    static string host;
+
+          host = environment.get("JUPTUNE_POSTGRES_HOST", "127.0.0.1");
+    const port = environment.get("JUPTUNE_POSTGRES_PORT", "10000").to!ushort;
+
+    const couldParse = !IpAddress.parse(POSTGRES_HOST, host, defaultPort: port).isError;
+    if(!couldParse)
+    {
+        auto loop = EventLoop(EventLoopConfig());
+        loop.execGC(() nothrow {
+            import juptune.dns : dnsLookupIp;
+            dnsLookupIp(host, POSTGRES_HOST).resultAssert;
+        });
+    }
+
+    POSTGRES_USER     = environment.get("JUPTUNE_POSTGRES_USER", "user");
+    POSTGRES_PASSWORD = environment.get("JUPTUNE_POSTGRES_PASSWORD", "password");
 }
 
 PostgresProtocol connectToPsqlProtocol()

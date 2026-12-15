@@ -1,13 +1,32 @@
-name: Unittests
+name: Tests
 
 on:
-  pull_request: 
+  pull_request:
+    branches:
+      - master
   push:
+    branches:
+      - master
+
+permissions:
+  contents: read
 
 jobs:
   linux_test:
     name: Build and Test (Linux)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
     steps:
       - uses: actions/checkout@v4
       
@@ -17,11 +36,19 @@ jobs:
           meson-setup-args: >-
             -Ddefault_library=static
 
+      - name: Unittests
+        run: meson test -C build --suite unittest juptune-unittest || (cat build/meson-logs/testlog.txt && exit 1)
+
+      - name: Integration tests
+        env:
+          JUPTUNE_POSTGRES_HOST: 127.0.0.1
+          JUPTUNE_POSTGRES_PORT: 5432
+          JUPTUNE_POSTGRES_USER: postgres
+          JUPTUNE_POSTGRES_PASSWORD: postgres
+        run: meson test -C build -j 4 --suite integration || (cat build/meson-logs/testlog.txt && exit 1)
+
       - name: Build
         run: meson compile -C build
-
-      - name: Test
-        run: meson test -C build
 
       - name: Test Install can be used, and generates a working executable
         run: |
