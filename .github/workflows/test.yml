@@ -41,7 +41,7 @@ jobs:
 
       - name: Integration tests
         env:
-          JUPTUNE_POSTGRES_HOST: localhost
+          JUPTUNE_POSTGRES_HOST: 127.0.0.1
           JUPTUNE_POSTGRES_PORT: 5432
           JUPTUNE_POSTGRES_USER: postgres
           JUPTUNE_POSTGRES_PASSWORD: postgres
