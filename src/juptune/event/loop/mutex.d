@@ -14,19 +14,13 @@ import juptune.core.util : Result;
 enum MutexError
 {
     none,
-    mutexTornDown, /// The mutex's dtor was called while waiting to lock it, this is a failsafe state, please try to never actually rely on this functionality.
 }
 
 /++
  + A basic, thread-safe mutex that's properly integrated with Juptune's event loop.
  +
  + Notes:
- +  When the mutex's dtor is called it will attempt to signal an error to 
- +  all waiters in an attempt to prevent fibers from permanently sleeping.
- +
  +  If the mutex has any waiters, it is not safe to move it.
- +
- +  This is - unfortunately - not 100% reliable currently so please try not to rely on this failsafe functionality.
  + ++/
 shared struct Mutex
 {
@@ -36,7 +30,6 @@ shared struct Mutex
     enum UNLOCKED = 0;
     enum LOCKED = 1;
     enum LOCKED_WITH_WAITERS = 2;
-    enum TEARDOWN = 10;
 
     private
     {
@@ -52,8 +45,6 @@ shared struct Mutex
         import core.atomic : atomicStore;
         import juptune.event.loop.async : juptuneEventLoopSubmitEvent, SubmitEventConfig;
         import juptune.event.iouring : IoUringFutexWake, IoUringCompletion;
-
-        atomicStore(this._futexValue, TEARDOWN);
 
         IoUringFutexWake op;
         op.forThisPointer = cast(int*)&this._futexValue; // cast away shared
@@ -84,40 +75,28 @@ shared struct Mutex
      + ++/
     Result lock()
     {
-        import core.atomic : cas;
         import juptune.event.loop.async : juptuneEventLoopSubmitEvent;
         import juptune.event.iouring : IoUringFutexWait, IoUringCompletion;
 
-        auto compare = UNLOCKED;
-        cas(&this._futexValue, &compare, LOCKED);
+        auto compare = cmpxchg(&this._futexValue, ifThis: UNLOCKED, writeThis: LOCKED);
         if(compare != UNLOCKED)
         {
             do
             {
-                if(compare == LOCKED_WITH_WAITERS)
+                if(compare == LOCKED_WITH_WAITERS || cmpxchg(&this._futexValue, ifThis: LOCKED, writeThis: LOCKED_WITH_WAITERS) != UNLOCKED) // @suppress(dscanner.style.long_line)
                 {
-                    compare = LOCKED;
-                    cas(&this._futexValue, &compare, LOCKED_WITH_WAITERS);
-                    if(compare != UNLOCKED)
-                    {
-                        IoUringCompletion cqe;
+                    IoUringCompletion cqe;
 
-                        IoUringFutexWait op;
-                        op.watchThisPointer = cast(int*)&this._futexValue; // cast away shared
-                        op.untilItsThisValue = LOCKED_WITH_WAITERS;
-                        op.bitmask = ulong.max;
+                    IoUringFutexWait op;
+                    op.watchThisPointer = cast(int*)&this._futexValue; // cast away shared
+                    op.untilItsThisValue = LOCKED_WITH_WAITERS;
+                    op.bitmask = ulong.max;
 
-                        auto result = juptuneEventLoopSubmitEvent(op, cqe);
-                        if(result.isError)
-                            return result; // safe, since we don't have the lock anyway.
-                    }
+                    auto result = juptuneEventLoopSubmitEvent(op, cqe);
+                    if(result.isError)
+                        return result; // safe, since we don't have the lock anyway.
                 }
-                else if(compare >= TEARDOWN)
-                    return Result.make(MutexError.mutexTornDown, "mutex was destroyed while waiting to lock (try to fix this in your own code please!)"); // @suppress(dscanner.style.long_line)
-
-                compare = UNLOCKED;
-                cas(&this._futexValue, &compare, LOCKED_WITH_WAITERS);
-            } while(compare != UNLOCKED);
+            } while((compare = cmpxchg(&this._futexValue, ifThis: UNLOCKED, writeThis: LOCKED_WITH_WAITERS)) != UNLOCKED); // @suppress(dscanner.style.long_line)
         }
 
         return Result.noError;
@@ -145,14 +124,13 @@ shared struct Mutex
         assert(oldValue != UNLOCKED, "attempted to unlock an already unlocked fiber - you probably have a data race");
         if(oldValue != LOCKED)
         {
-            const inTeardownState = oldValue < TEARDOWN-1;
-            atomicStore(this._futexValue, (inTeardownState) ? TEARDOWN : UNLOCKED);
+            atomicStore(this._futexValue, UNLOCKED);
 
             IoUringCompletion cqe;
 
             IoUringFutexWake op;
             op.forThisPointer = cast(int*)&this._futexValue; // cast away shared
-            op.wakeThisManyWaiters = ((inTeardownState) ? int.max : 1);
+            op.wakeThisManyWaiters = 1;
             op.bitmask = ulong.max;
 
             auto result = juptuneEventLoopSubmitEvent(op, cqe);
@@ -162,6 +140,15 @@ shared struct Mutex
 
         return Result.noError;
     }
+}
+
+private T cmpxchg(T)(T* atomic, T ifThis, T writeThis) @trusted @nogc nothrow
+{
+    import core.atomic : cas;
+
+    T* ifThisPtr = &ifThis;
+    cas(atomic, ifThisPtr, writeThis);
+    return *ifThisPtr;
 }
 
 /++ Unittests ++/
