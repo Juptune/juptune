@@ -128,9 +128,10 @@ private void schedulerWakeUpFibers(scope LoopThread* loopThread) @nogc nothrow
         scope ref ArrayNonShrink!(JuptuneFiber*) array, 
     )
     {
+        const arrayLengthBeforeProcessing = array.length;
         size_t nextFiberIndex = 0;
 
-        while(nextFiberIndex < array.length)
+        while(nextFiberIndex < arrayLengthBeforeProcessing)
         {
             if(ShouldCircuitBreak())
                 break;
@@ -151,7 +152,7 @@ private void schedulerWakeUpFibers(scope LoopThread* loopThread) @nogc nothrow
             else
             {
                 const fibersLeft = array.length - nextFiberIndex;
-                array[0..fibersLeft] = array[fibersLeft..$];
+                array[0..fibersLeft] = array[nextFiberIndex..$];
                 array.length = fibersLeft;
             }
         }
