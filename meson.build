@@ -4,7 +4,7 @@ project(
     'juptune', 
     'd',
     license: 'MPL-2.0',
-    version: '0.2.0',
+    version: '0.2.1',
     meson_version: '>=1.1'
 )
 
